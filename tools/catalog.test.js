@@ -23,9 +23,9 @@ const allGroups = [...select.matchAll(/<optgroup /g)].length;
 
 console.log('\nMenu markup');
 ok(groups.length === allGroups, `every optgroup (type) names its family (${groups.length}/${allGroups})`);
-const FAMILIES = ['Fractals', 'Packings and groups', 'Tessellations', 'Surfaces', 'Polyhedra',
+const FAMILIES = ['Fractals', 'Packings and groups', 'Tessellations', 'Surfaces', 'Higher dimensions', 'Polyhedra',
                   'Curves and dynamics', 'Fields and assemblies'];
-ok(groups.every((g) => FAMILIES.includes(g.family)), 'every family is one of the seven');
+ok(groups.every((g) => FAMILIES.includes(g.family)), 'every family is one of the eight');
 ok(groups.every((g) => g.options.length > 0), 'no type is empty');
 const offered = groups.flatMap((g) => g.options.map((o) => o.value));
 ok(new Set(offered).size === offered.length, 'no shape is listed twice');

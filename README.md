@@ -71,6 +71,8 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── tour.js                   boot-tour steps and timing (pure, no DOM)
 │   ├── shape-params.js           per-shape parameter registry + constraints (pure)
 │   ├── shapes.js                 THE shape registry: ids, kinds, orbit distances (pure)
+│   ├── polytopes.js              the six regular 4D polytopes, derived from their mirrors (pure)
+│   ├── support.js                what to say when WebGPU cannot start (pure)
 │   ├── catalog.js                Family/Type/Shape picker logic (pure, no DOM)
 │   ├── attractors.js             strange attractors: equations, fits, trajectories (pure)
 │   └── shaders/
@@ -78,6 +80,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │       ├── fractal.wgsl.js       the distance-estimator library
 │       ├── engel.wgsl.js         generated plesiohedron tables + its estimator
 │       ├── catalog.wgsl.js       estimators for the catalogue shapes (ids 38+)
+│       ├── fourd.wgsl.js         4D objects projected from the 3-sphere
 │       ├── material.wgsl.js      assembles one raymarch shader (and clearance probe) per shape
 │       ├── composite.wgsl.js     palette resolve, bloom, image controls, tonemap
 │       ├── temporal.wgsl.js      temporal resolve: reprojected history for moving frames

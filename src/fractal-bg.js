@@ -25,7 +25,7 @@ import {
 } from './temporal.js';
 import { startProbeReadback } from './probe.js';
 import { getPalette } from './palettes.js';
-import { packParams, clampParams, defaultsFor, paramsFor } from './shape-params.js';
+import { packParams, drivenParam, clampParams, defaultsFor, paramsFor } from './shape-params.js';
 import { clampStops, averageColor } from './palette-io.js';
 import {
   makeFlyCamera, stepFlyCamera, aimFlyCamera, dollyFlyCamera, scaleFlySpeed,
@@ -156,6 +156,7 @@ export async function initFractalBackground(canvas, options = {}) {
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
     autoOrbit: true,      // whether the ambient view's camera drifts
+    paramPhase: 0,        // what a rate parameter has added to the one it drives
     driftTime: 0,         // the ambient camera's clock; stops with autoOrbit
     controls: false,      // drag/pinch/wheel interaction enabled
     explorer: false,      // model-explorer preset (opaque, no auto-drift)
@@ -457,6 +458,8 @@ export async function initFractalBackground(canvas, options = {}) {
     d[U.yaw] = yaw;
     d[U.shapeKind] = KINDS[kind];
     d.set(state.shapeParamsPacked, U.shapeParams);
+    const driven = drivenParam(shapeName(state.fractalType));
+    if (driven) d[U.shapeParams + driven.slot] += state.paramPhase;
 
     d[U.marchSteps] = rung.steps;
     d[U.iterations] = rung.iters;
@@ -772,6 +775,7 @@ export async function initFractalBackground(canvas, options = {}) {
     if (!rm && !acc) {
       state.animTime += dt / 1000;
       if (state.autoOrbit) state.driftTime += dt / 1000;
+      state.paramPhase = (state.paramPhase + paramRate() * dt / 1000) % 1;
       state.parallax.x += (state.parallax.tx - state.parallax.x) * 0.05;
       state.parallax.y += (state.parallax.ty - state.parallax.y) * 0.05;
     }
@@ -964,8 +968,15 @@ export async function initFractalBackground(canvas, options = {}) {
            && (state.orbit.dyaw !== 0 || state.orbit.dpitch !== 0);
   }
 
+  // How fast the shape is changing by itself (4D spin), in turns per second.
+  function paramRate() {
+    const driven = drivenParam(shapeName(state.fractalType));
+    return driven ? state.shapeParamValues[driven.rate] : 0;
+  }
+
   function accumulating(nowMs) {
     if (state.fractalType === FRACTAL_IDS.cosmicweb) return false;
+    if (paramRate() !== 0 && !reducedMotion()) return false;
     if (!state.accumOn || !state.controls) return false;
     if (state.keys.size > 0) return false;
     if (state.pointers.size > 0) return false;
@@ -1487,6 +1498,7 @@ export async function initFractalBackground(canvas, options = {}) {
         // Each shape owns its own parameters, so a shape change resets them to
         // that shape's defaults rather than carrying numbers across.
         state.shapeParamValues = defaultsFor(name);
+        state.paramPhase = 0;
         state.shapeParamsPacked = packParams(name, state.shapeParamValues);
         if (state.fly) placeFlyCamera(false);
         // The old shape's image is no history for the new one.
@@ -1553,6 +1565,7 @@ export async function initFractalBackground(canvas, options = {}) {
     resetShapeParams() {
       const name = shapeName(state.fractalType);
       state.shapeParamValues = defaultsFor(name);
+      state.paramPhase = 0;
       state.shapeParamsPacked = packParams(name, state.shapeParamValues);
       state.accumSamples = 0;
       nudgeRender();
