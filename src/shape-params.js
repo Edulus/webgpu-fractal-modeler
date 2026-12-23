@@ -111,7 +111,46 @@ function fourDimensional(...extra) {
   ];
 }
 
+const strandThickness = {
+  slot: 0, key: 'thickness', label: 'Thickness',
+  min: 0.35, max: 1.4, step: 0.01, default: 1,
+  domain: 'geometry',
+  constraint: { kind: 'free' },
+  note: 'Multiplies the strand radius. The top is where strands would begin to '
+      + 'touch: the test measures the smallest gap in every knot and requires the '
+      + 'thickest strand to fit inside it, so the crossings always stay readable.',
+};
+
 export const SHAPE_PARAMS = {
+  trefoil: [strandThickness],
+  figure8: [strandThickness],
+  threetwist: [strandThickness],
+  stevedore: [strandThickness],
+  granny: [strandThickness],
+  borromean: [strandThickness],
+  whitehead: [strandThickness],
+  torusknot: [
+    strandThickness,
+    {
+      slot: 1, key: 'around', label: 'Times around',
+      min: 1, max: 12, step: 1, default: 7, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'derived', derives: ['strand radius'] },
+      note: 'How often the strand circles the axis. If this and the other number '
+          + 'share a factor, the knot separates into that many linked rings. The '
+          + 'strand radius is derived from both, so strands never merge.',
+    },
+    {
+      slot: 2, key: 'through', label: 'Times through',
+      min: 1, max: 12, step: 1, default: 3, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'derived', derives: ['strand radius'] },
+      note: 'How often the strand passes through the hole. 2 and 3 make the '
+          + 'trefoil, 2 and 5 the cinquefoil; 1 with anything is no knot at all. '
+          + 'Beyond 12 the strands are too fine to follow.',
+    },
+  ],
+
   cell5: fourDimensional(),
   cell8: fourDimensional(),
   cell16: fourDimensional(),

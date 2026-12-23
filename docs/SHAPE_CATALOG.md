@@ -255,5 +255,18 @@ and the Clifford torus (`src/polytopes.js`, `src/shaders/fourd.wgsl.js`).
 - Parts passing the projection point swell to infinity and are cut by a viewing
   ball. That is the geometry, not a fault.
 
-Next: knots and links, the easy surfaces (Lidinoid, Fischer-Koch S, Chmutov), then a
-mesh pipeline for Calabi-Yau, Boy's surface, the Klein bottle and Costa.
+### Session 4: Knots and links
+
+Eight shapes, ids 75-82, in Curves and dynamics (`src/knots.js`,
+`src/shaders/knots.wgsl.js`).
+
+- A knot is a short list of waves; its WGSL is generated. `tools/knots.test.js`
+  identifies each one from its determinant, Alexander polynomial and linking
+  numbers, and checks that the thickest strand never touches its neighbour.
+- Distance comes from the nearest chord, lowered by the sagitta so that it is safe,
+  and is refined on the true curve only near the surface.
+- Torus knots are measured on the 3-sphere, where one formula covers every pair of
+  winding numbers, links included.
+
+Next: the easy surfaces (Lidinoid, Fischer-Koch S, Chmutov), then a mesh pipeline
+for Calabi-Yau, Boy's surface, the Klein bottle and Costa.
