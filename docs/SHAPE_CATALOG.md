@@ -270,3 +270,13 @@ Eight shapes, ids 75-82, in Curves and dynamics (`src/knots.js`,
 
 Next: the easy surfaces (Lidinoid, Fischer-Koch S, Chmutov), then a mesh pipeline
 for Calabi-Yau, Boy's surface, the Klein bottle and Costa.
+
+### Session 5: slow graphics hardware
+
+A small integrated GPU (Intel UHD, Ice Lake GT1) nearly froze its desktop. The
+quality ladder had a floor that was still too heavy, nothing left the GPU any idle
+time, and the first frames were drawn large before anything had been measured.
+`src/load.js` now measures each frame, starts small, shrinks the whole canvas when
+the ladder has nothing left to give, rests a slow GPU between frames and never
+queues more than two. The diagnostics panel shows the graphics chip, the cost of a
+frame and the relief in force.

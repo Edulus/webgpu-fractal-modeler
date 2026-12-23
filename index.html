@@ -1110,9 +1110,15 @@
       const diagReadout = document.getElementById('diag-readout');
       const diagMsg = document.getElementById('diag-msg');
       if (new URLSearchParams(location.search).get('diagnostics') === '1') diagIO.open = true;
+      const diagnosticsText = () => {
+        const i = handle.info;
+        return `graphics ${i.adapter}${i.software ? ' (software)' : ''}\n`
+          + `gpu ${i.gpuMs} ms/frame, relief ${i.relief}\n\n`
+          + formatDiagnosticsPanel(diagnostics.snapshot());
+      };
       const syncDiagnostics = () => {
         diagnostics.setEnabled(diagIO.open);
-        if (diagIO.open) diagReadout.textContent = formatDiagnosticsPanel(diagnostics.snapshot());
+        if (diagIO.open) diagReadout.textContent = diagnosticsText();
       };
       diagIO.addEventListener('toggle', syncDiagnostics);
       syncDiagnostics();
@@ -1680,14 +1686,14 @@
       setInterval(() => {
         const i = handle.info;
         // Ultra shares High's rung, so show the pixel density that sets it apart.
-        hud.textContent = `${names[i.fractalType]} · q${i.qualityScale}`
+        hud.textContent = `${names[i.fractalType]} · q${+(i.qualityScale * i.relief).toFixed(2)}`
           + (i.qualityMode === 'ultra' ? ` @${i.dpr}x` : '') + ` · ${i.fps}fps` +
           (i.fly
             ? ` · fly ${i.flySpeed}×${i.clearance !== null ? ` · gap ${i.clearance}` : ''}`
             : (i.explorer ? ` · ${i.zoom}×${i.pinned ? ' pin' : ''}` : '')) +
           (i.samples > 0 ? ` · ${i.samples}spp` : '') +
           (i.reducedMotion ? ' · reduced-motion' : '');
-        if (diagIO.open) diagReadout.textContent = formatDiagnosticsPanel(diagnostics.snapshot());
+        if (diagIO.open) diagReadout.textContent = diagnosticsText();
       }, 500);
     }
   </script>

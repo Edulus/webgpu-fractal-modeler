@@ -17,9 +17,12 @@ import { U, UNIFORM_FLOATS, GEOMETRY_SLOTS, YAW_WORLD_UP } from './uniforms.js';
 import { BLOOM_LEVELS } from './shaders/composite.wgsl.js';
 import { FRACTAL_IDS, SHAPES, KINDS, CAM_RADIUS, shapeKind } from './shapes.js';
 import {
-  LADDER, TOP, PRESET_RUNG,
+  LADDER, TOP, PRESET_RUNG, BUDGET_MS,
   govSample, govResync, clampIndex, showcaseIndex, planMode, maxRungForLimit, dprCapFor,
 } from './quality.js';
+import {
+  loadInit, loadSample, loadShapeChanged, restAfter, queueLimit, isSoftware, adapterName,
+} from './load.js';
 import {
   temporalJitter, temporalAllowed, planTemporalFrame, STILL_CAP,
 } from './temporal.js';
@@ -52,6 +55,9 @@ function shapeName(id) {
 
 // The vertical field of view, in radians.
 const FOV = 1.05;
+
+// Longest draw worth spending on a still view in Max.
+const SHOWCASE_MS = 80;
 
 // Progressive accumulation. While the view is still, frames are re-rendered
 // with a subpixel offset and averaged, which resolves the aliasing the
@@ -137,6 +143,13 @@ export async function initFractalBackground(canvas, options = {}) {
     transparent: !!opts.transparent,
     qualityMode: opts.quality, // 'low'|'medium'|'high'|'auto'
     qualityScale: 1.0,
+    // What drawing costs this machine, and what is done about it (load.js).
+    load: loadInit(),
+    inFlight: 0,          // frames submitted and not yet finished
+    finishedAt: 0,        // when the last one finished
+    restUntil: 0,         // the GPU is left idle until then
+    refit: false,         // relief changed: resize as the next frame is drawn
+    rested: false,        // the coming frame was held back, so its spacing is ours
     // runtime
     running: false,
     disposed: false,
@@ -267,6 +280,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // collected, some implementations drop the underlying instance and lose
     // the device ("external Instance reference no longer exists").
     state.adapter = adapter;
+    state.software = isSoftware(adapter.info, adapter.isFallbackAdapter);
     const device = await adapter.requestDevice();
     return device;
   }
@@ -289,8 +303,11 @@ export async function initFractalBackground(canvas, options = {}) {
     // the internal targets are fitted to it. The fit is a single factor applied
     // to BOTH axes, because scaling them independently would stretch the image.
     const texLimit = state.gpu.device.limits.maxTextureDimension2D;
-    let pxW = Math.max(1, Math.round(cssW * dpr));
-    let pxH = Math.max(1, Math.round(cssH * dpr));
+    // Relief shrinks the whole canvas, not just the raymarch: on a weak GPU the
+    // glow and colour passes cost as much as the shape. The browser scales it up.
+    const { relief } = state.load;
+    let pxW = Math.max(1, Math.round(cssW * dpr * relief));
+    let pxH = Math.max(1, Math.round(cssH * dpr * relief));
     const swapFit = Math.min(1, texLimit / pxW, texLimit / pxH);
     if (swapFit < 1) {
       pxW = Math.max(1, Math.floor(pxW * swapFit));
@@ -332,7 +349,7 @@ export async function initFractalBackground(canvas, options = {}) {
       state.historyIndex = 0;
     }
 
-    if (!state.running || reducedMotion()) {
+    if (!state.resizing && (!state.running || reducedMotion())) {
       renderFrame(performance.now());
     }
   }
@@ -571,6 +588,14 @@ export async function initFractalBackground(canvas, options = {}) {
     const shape = readyShape();
     if (!shape) return false;
 
+    // Resizing the canvas clears it, so do it only with a frame about to follow.
+    if (state.refit) {
+      state.refit = false;
+      state.resizing = true;
+      resize();
+      state.resizing = false;
+    }
+
     // Acquire the swapchain before any state advances: updateUniforms plans the
     // temporal hand-overs, and a plan must not be recorded for a frame never drawn.
     let canvasView;
@@ -674,6 +699,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
     fullscreen([{ view: canvasView }], pipelines.composite, source.compositeGroup);
     gpu.device.queue.submit([encoder.finish()]);
+    timeFrame(gpu.device, drawScene);
 
     if (acc && drawScene) state.accumSamples += 1;
     if (temporalFrame) state.historyIndex = 1 - state.historyIndex;
@@ -692,12 +718,22 @@ export async function initFractalBackground(canvas, options = {}) {
     if (!state.running && temporalFrame && plan.stillCount < STILL_CAP && !state.settleRaf) {
       state.settleRaf = requestAnimationFrame((settleMs) => {
         state.settleRaf = 0;
-        if (!state.running) renderFrame(settleMs);
+        if (!state.running) settle(settleMs);
       });
     }
 
     if (doProbe) issueProbeReadback(probe);
     return true;
+  }
+
+  // One more frame of a motionless view, once the GPU has room for it.
+  function settle(nowMs) {
+    if (state.disposed || !state.gpu) return;
+    if (gpuReady()) { renderFrame(nowMs); return; }
+    state.settleRaf = requestAnimationFrame((ms) => {
+      state.settleRaf = 0;
+      if (!state.running) settle(ms);
+    });
   }
 
   // Read the probe result back; the logic (and why it takes the probe object
@@ -707,6 +743,38 @@ export async function initFractalBackground(canvas, options = {}) {
       state.probeDist = dist;
       state.probeHit = hit;
     }, GPUMapMode.READ);
+  }
+
+  // ---- Load ----
+  // Time the frame just submitted. Its cost runs from when the GPU was free to
+  // start it, so a queue of frames is not counted twice.
+  function timeFrame(device, drewScene) {
+    const submitted = performance.now();
+    const { relief, probing } = state.load;
+    const rung = state.detailRung;
+    state.inFlight += 1;
+    device.queue.onSubmittedWorkDone().catch(() => {}).then(() => {
+      if (state.gpu?.device !== device) return;   // lost: init() started a fresh count
+      const now = performance.now();
+      const ms = now - Math.max(submitted, state.finishedAt);
+      state.inFlight -= 1;
+      state.finishedAt = now;
+      state.restUntil = now + restAfter(ms, state.software);
+      // Only a full frame, drawn at the size now in use, says what that size costs.
+      if (!drewScene || relief !== state.load.relief || !probing !== !state.load.probing
+          || rung !== state.detailRung) return;
+      const { load, index } = loadSample(state.load, ms, state.qualityMode, LADDER, rung);
+      if (load.relief !== relief) state.refit = true;
+      state.load = load;
+      applyRung(index, 'load');
+      // A still picture has no loop to finish the probe, or show its result.
+      if ((load.probing || state.refit) && !state.running && !state.settleRaf) settle(now);
+    });
+  }
+
+  // Whether the GPU can take another frame without crowding out everything else.
+  function gpuReady() {
+    return state.inFlight < queueLimit(state.load.ms) && performance.now() >= state.restUntil;
   }
 
   // ---- Adaptive quality ----
@@ -744,13 +812,15 @@ export async function initFractalBackground(canvas, options = {}) {
 
   // Once the view has been still long enough to be a showcase rather than an
   // interaction, there is no responsiveness left to protect: a single frame may
-  // take a quarter of a second, and the accumulator will keep refining it. This
+  // take longer than usual, and the accumulator will keep refining it. This
   // is the same philosophy the progressive accumulation already follows, applied
   // to resolution and march precision as well as to sample count.
+  // It shares the screen with the rest of the desktop, so not much longer.
   function considerShowcase() {
+    if (state.load.relief < 1 || state.load.probing) return;
     if (state.qualityMode !== 'max' || !state.gov) return;
     if (state.showcaseRung >= 0) return;
-    const want = showcaseIndex(state.gov, 220);
+    const want = showcaseIndex(state.gov, SHOWCASE_MS);
     state.showcaseRung = want;
     if (want > state.detailRung) applyRung(want, 'showcase');
   }
@@ -758,6 +828,13 @@ export async function initFractalBackground(canvas, options = {}) {
   // ---- Render loop ----
   function loop(nowMs) {
     if (!state.running || state.disposed) return;
+    if (!gpuReady()) {
+      state.rested = true;
+      state.rafId = requestAnimationFrame(loop);
+      return;
+    }
+    const { rested } = state;
+    state.rested = false;
 
     const dt = state.lastFrameTime ? nowMs - state.lastFrameTime : 16.7;
     state.lastFrameTime = nowMs;
@@ -786,7 +863,13 @@ export async function initFractalBackground(canvas, options = {}) {
     // Accumulating frames are deliberately not sampled: a converged one skips
     // the raymarch entirely, so its cost says nothing about interactive speed.
     // Nor is the wait for a shape's pipelines, or the first frame after it.
-    if (drawn && !acc) adaptQuality(dt);
+    // While relief is in force resolution is load.js's business; and a frame that
+    // was held back is judged by its cost, not by the pause before it.
+    if (drawn && !acc && !state.load.probing && state.load.relief === 1) {
+      adaptQuality(rested ? Math.max(state.load.ms, BUDGET_MS) : dt);
+    } else if (drawn) {
+      state.fpsEMA = state.fpsEMA * 0.9 + (1000 / Math.max(dt, 1)) * 0.1;
+    }
     if (!drawn) state.lastFrameTime = 0;
     state.rafId = requestAnimationFrame(loop);
   }
@@ -994,7 +1077,8 @@ export async function initFractalBackground(canvas, options = {}) {
 
   function nudgeRender() {
     // If the loop isn't spinning (e.g. reduced-motion static), draw one frame.
-    if (!state.running) renderFrame(performance.now());
+    // One at a time: a drag sends events faster than a slow GPU can draw them.
+    if (!state.running && !state.settleRaf) settle(performance.now());
   }
 
   function onPointerDown(e) {
@@ -1224,6 +1308,9 @@ export async function initFractalBackground(canvas, options = {}) {
     // Destroyed, or lost again and superseded, while the shaders compiled.
     if (state.disposed || state.pendingDevice !== device) { gpu.destroy(); return; }
     state.gpu = gpu;
+    state.load = loadInit();
+    state.inFlight = 0;
+    state.restUntil = 0;
     configureContext();
     resize();
   }
@@ -1477,7 +1564,11 @@ export async function initFractalBackground(canvas, options = {}) {
     setFractal(name) {
       if (name in FRACTAL_IDS) {
         const prevR = CAM_RADIUS[state.fractalType] ?? 2.55;
-        state.fractalType = FRACTAL_IDS[name];
+        if (state.fractalType !== FRACTAL_IDS[name]) {
+          state.fractalType = FRACTAL_IDS[name];
+          state.load = loadShapeChanged(state.load);
+          state.refit = true;
+        }
         // Carry the viewer's zoom across as a RATIO, not as an absolute
         // distance. Each estimator lives at a different world scale -- that is
         // what CAM_RADIUS is for -- so keeping the raw distance means arriving
@@ -1577,6 +1668,7 @@ export async function initFractalBackground(canvas, options = {}) {
       state.showcaseRung = -1;
       const plan = planMode(mode, pickAutoRung());
       state.gov = plan.gov;
+      state.load = loadInit();
       // The DPR cap depends on the mode, so refit even when the rung is unchanged.
       if (!applyRung(plan.rung)) resize();
     },
@@ -1698,6 +1790,12 @@ export async function initFractalBackground(canvas, options = {}) {
         iters: LADDER[clampIndex(state.detailRung)].iters,
         frameMs: state.gov ? +state.gov.emaMs.toFixed(2) : null,
         fps: Math.round(state.fpsEMA),
+        // Measured GPU time per frame, the resolution given up to keep it short
+        // (1 is none), and what is doing the drawing.
+        gpuMs: +state.load.ms.toFixed(1),
+        relief: +state.load.relief.toFixed(2),
+        software: !!state.software,
+        adapter: adapterName(state.adapter?.info),
         reducedMotion: reducedMotion(),
         explorer: state.explorer,
         fly: state.fly,
