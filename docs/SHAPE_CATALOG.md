@@ -40,8 +40,8 @@ JavaScript it still works as one grouped list.
 | **Tessellations** | Hyperbolic honeycombs | {5,3,4} and {4,3,5}, each regular, truncated and omnitruncated |
 | | Euclidean honeycombs and space-fillers | Engel plesiohedron, Cubic, Tetrahedral–octahedral, Rhombic dodecahedral, Bitruncated cubic (Kelvin) |
 | | Aperiodic order | Icosahedral quasicrystal |
-| **Surfaces** | Triply periodic minimal surfaces | Gyroid, Schwarz P, Schwarz D, Neovius, Schoen I-WP |
-| | Algebraic surfaces | Barth sextic (65 nodes), Cayley nodal cubic (4), Clebsch diagonal cubic (27 lines), Kummer quartic (16) |
+| **Surfaces** | Triply periodic minimal surfaces | Gyroid, Schwarz P, Schwarz D, Neovius, Schoen I-WP, Lidinoid, Fischer–Koch S |
+| | Algebraic surfaces | Barth sextic (65 nodes), Cayley nodal cubic (4), Clebsch diagonal cubic (27 lines), Kummer quartic (16), Chmutov (54 at degree 6) |
 | | Ruled surfaces | Hyperboloid of one sheet, Hyperbolic paraboloid |
 | | Tori and higher genus | Horn torus, Spindle torus, Linked tori (Hopf link), Genus-two surface |
 | | Implicit and blended | Metaballs, Superquadric |
@@ -280,3 +280,15 @@ time, and the first frames were drawn large before anything had been measured.
 the ladder has nothing left to give, rests a slow GPU between frames and never
 queues more than two. The diagnostics panel shows the graphics chip, the cost of a
 frame and the relief in force.
+
+### Session 6: more surfaces
+
+- **Lidinoid** and **Fischer-Koch S** (ids 83, 84) join the periodic minimal
+  surfaces, with cell size and wall thickness. Their slope bounds are measured
+  maxima plus 4%.
+- **Chmutov** (id 85) has degree and level sliders. For even degrees it is finite, so
+  it is not clipped. First-order distances fail near its many flat spots; because the
+  polynomial is a sum of one term per axis, its second derivatives are easy to bound,
+  and the step that follows from both never passes through the surface.
+
+Next: a mesh pipeline for Calabi-Yau, Boy's surface, the Klein bottle and Costa.

@@ -173,9 +173,9 @@ These are especially well suited to raymarching because they are analytic implic
 | **Schwarz D surface** | Diamond-network labyrinth |
 | **Neovius surface** | Deep cavities and narrow connecting necks |
 | **I-WP surface** | Mixed chamber sizes and branching passages |
-| **Fischer–Koch S surface** | Strongly twisted periodic channels |
+| ~~**Fischer–Koch S surface**~~ | **Shipped.** Strongly twisted periodic channels |
 | **Schoen G family** | Gyroid-related parameter variations |
-| **Lidinoid** | Dense curved network with striking periodic symmetry |
+| ~~**Lidinoid**~~ | **Shipped.** Dense curved network with striking periodic symmetry |
 | **Split-P surface** | More complex partitioning than Schwarz P |
 
 These should support clipping planes, sectional views, wall thickness, and an interior-navigation mode.
@@ -190,7 +190,7 @@ These objects are defined by polynomial or transcendental equations. They can be
 | ~~**Barth sextic**~~ | **Shipped.** Icosahedral symmetry, 65 nodes — the maximum for a sextic |
 | **Cayley cubic** | Four conical singularities and tetrahedral organization |
 | **Clebsch diagonal cubic** | Twenty-seven real lines on a cubic surface |
-| **Chmutov surface family** | High numbers of singular points generated through Chebyshev polynomials |
+| ~~**Chmutov surface family**~~ | **Shipped.** High numbers of singular points generated through Chebyshev polynomials |
 | **Roman surface** | Immersed projective plane with self-intersections |
 | **Boy’s surface** | Smooth immersion of the real projective plane |
 | **Steiner surface family** | Projective surfaces with characteristic singular loci |
