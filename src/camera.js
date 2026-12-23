@@ -445,3 +445,30 @@ export function planDeviceLoss(attempts, aliveMs) {
   if (attempts < MAX_REINITS) return { retry: true, attempts: attempts + 1 };
   return { retry: false, attempts };
 }
+
+// Column-major view-projection for a camera at `eye` looking at `target`, for
+// rasterised geometry (the line attractors). Depth maps to WebGPU's 0..1. The
+// convention matches the raymarcher's: vertical field of view, +y up.
+export function viewProjection(out, eye, target, up, fovy, aspect, near = 0.01, far = 100) {
+  const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((c) => c / l); };
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0],
+  ];
+  const back = unit([eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]]);
+  const right = unit(cross(up, back));
+  const upward = cross(back, right);
+  const focal = 1 / Math.tan(fovy / 2);
+  const depth = far / (near - far);
+  // Each view-space row dotted with a world axis, or (last column) with -eye.
+  for (let column = 0; column < 4; column++) {
+    const along = (row) => (column < 3
+      ? row[column]
+      : -(row[0] * eye[0] + row[1] * eye[1] + row[2] * eye[2]));
+    const z = along(back);
+    out[column * 4] = along(right) * focal / aspect;
+    out[column * 4 + 1] = along(upward) * focal;
+    out[column * 4 + 2] = z * depth + (column === 3 ? near * depth : 0);
+    out[column * 4 + 3] = -z;
+  }
+  return out;
+}

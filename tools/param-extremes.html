@@ -69,6 +69,7 @@ try {
 
   for (const shape of Object.keys(SHAPE_PARAMS)) {
     handle.setFractal(shape);
+    await handle.whenReady();
     await settle(12);
     log(`\n${shape}`);
     for (const p of paramsFor(shape)) {

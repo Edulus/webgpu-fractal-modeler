@@ -61,7 +61,9 @@ picker. The full table, how shapes are registered, and what comes next are in
 ```text
 ├── index.html                    interactive shape-explorer and background demo
 ├── src/
-│   ├── fractal-bg.js             device, pipelines, controls, render loop, lifecycle
+│   ├── fractal-bg.js             cameras, controls, render loop, lifecycle, public API
+│   ├── gpu.js                    everything owned by one GPU device: pipelines, buffers, targets
+│   ├── uniforms.js               the uniform block: WGSL struct and JS slots from one list
 │   ├── camera.js                 camera rate maths (pure, no WebGPU)
 │   ├── palette-io.js             palette import and persistence (pure)
 │   ├── palettes.js               Inigo Quilez cosine-palette presets
@@ -72,10 +74,11 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── catalog.js                Family/Type/Shape picker logic (pure, no DOM)
 │   ├── attractors.js             strange attractors: equations, fits, trajectories (pure)
 │   └── shaders/
-│       ├── fractal.wgsl.js       distance estimators + clearance compute shader
+│       ├── common.wgsl.js        fullscreen triangle, camera and bicubic filter shared by passes
+│       ├── fractal.wgsl.js       the distance-estimator library
 │       ├── engel.wgsl.js         generated plesiohedron tables + its estimator
 │       ├── catalog.wgsl.js       estimators for the catalogue shapes (ids 38+)
-│       ├── material.wgsl.js      palette-independent raymarch material pass
+│       ├── material.wgsl.js      assembles one raymarch shader (and clearance probe) per shape
 │       ├── composite.wgsl.js     palette resolve, bloom, image controls, tonemap
 │       ├── temporal.wgsl.js      temporal resolve: reprojected history for moving frames
 │       └── attractor.wgsl.js     palette-independent strange-attractor lines
@@ -90,7 +93,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── attractor.test.js         attractor fits and Lyapunov exponents
 │   ├── engel.test.js             plesiohedron tables, tiling and Lipschitz bound
 │   ├── quality.test.js           governor behaviour against simulated devices
-│   ├── registry.test.js          registry, menu, mapDE dispatch and shader kinds agree
+│   ├── registry.test.js          registry, menu and the per-shape shaders agree
 │   ├── catalog.test.js           Family/Type/Shape picker and menu markup
 │   ├── tour.test.js              boot-tour sequencing and step targets
 │   └── shape-params.test.js      parameter ranges, constraints and packing
@@ -283,6 +286,7 @@ Recommended canvas CSS:
 | Method | Description |
 | --- | --- |
 | `setFractal(name)` | Switch the model at runtime without reinitializing WebGPU. |
+| `whenReady()` | Promise that resolves once the current shape's shaders are compiled. |
 | `setPalette(name)` | Switch the cosine palette at runtime. |
 | `setPaletteColors(colors)` | Use an imported palette: `[[r,g,b], …]` in 0..1. `null` returns to the preset. |
 | `setColorCycle(rate)` | Palette-coordinate shift rate per second; `0` stops it. Re-indexes the selected palette without resetting accumulation. |
@@ -294,7 +298,7 @@ Recommended canvas CSS:
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
 | `setControls(bool)` | Enable orbit and zoom controls independently. |
-| `setAutoOrbit(bool)` | Toggle time-driven camera movement. |
+| `setAutoOrbit(bool)` | Hold or resume the ambient view's camera drift. |
 | `setZoom(n)` / `zoomBy(f)` | Set or multiply camera distance; zooming in re-pins the pivot onto the surface. |
 | `resetView()` | Recenter the orbit and reset zoom. |
 | `pause()` | Stop the render loop. |
@@ -348,9 +352,9 @@ By measurement, with a Node port of each estimator: rays are sphere-traced again
 
 ### Two boundaries worth keeping straight
 
-**The governor keeps the rendering budget.** `u.detail.y` is the adaptive-quality iteration count and is not a slider. This is encoded rather than merely intended: every entry declares a `domain`, only `geometry` is admissible in the registry, and the test refuses anything else. A quality knob here would let the user fight the governor — and the governor would win, so the control would read as broken rather than as obviously wrong.
+**The governor keeps the rendering budget.** `u.iterations` is the adaptive-quality iteration count and is not a slider. This is encoded rather than merely intended: every entry declares a `domain`, only `geometry` is admissible in the registry, and the test refuses anything else. A quality knob here would let the user fight the governor — and the governor would win, so the control would read as broken rather than as obviously wrong.
 
-Iteration counts are where the two collide, since both are "how many times round the loop". A parameter marked `isIteration` promises it is the *mathematical* count, and the test checks its estimator does not also read `u.detail.y`. The Menger sponge is the live case: its recursion depth is part of the object, and `deMenger` never took a count from the governor, so exposing it contends with nothing.
+Iteration counts are where the two collide, since both are "how many times round the loop". A parameter marked `isIteration` promises it is the *mathematical* count, and the test checks its estimator does not also read `u.iterations`. The Menger sponge is the live case: its recursion depth is part of the object, and `deMenger` never took a count from the governor, so exposing it contends with nothing.
 
 **A value cannot be both animated and controlled.** Two autonomous animations were removed to make room for their sliders: the Mandelbulb's power used to breathe between 7 and 9 on a timer, and the Julia constant `c` used to orbit. Both defaults are the pose those timers held at `t = 0`, which is also what reduced-motion already showed.
 
@@ -417,7 +421,9 @@ The renderer uses two principal stages:
 
 Surface shading still includes directional lighting, soft shadows, ambient occlusion, orbit-trap colour, Fresnel rim light, emission and distance fog; the difference is where colour is assigned. Geometry and lighting converge first, then the palette is looked up afterwards.
 
-Uniforms occupy one 496-byte, 16-byte-aligned buffer. The byte offsets are mirrored between the WGSL structs and the JavaScript `U` offset table in `fractal-bg.js`; keep both definitions synchronized when changing the layout.
+Uniforms occupy one 464-byte buffer. `src/uniforms.js` holds a single list of fields and derives both the WGSL struct and the JavaScript slot table from it, so adding a field is one line in one file. `tools/temporal.test.js` recomputes the offsets from the WGSL text under WGSL's own layout rules and compares.
+
+Each shape gets its own raymarch shader, built around the estimator named in its registry entry and compiled in the background the first time the shape is chosen. The canvas keeps its last image until the new shape is ready.
 
 ## Model implementations
 

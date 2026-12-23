@@ -39,9 +39,9 @@ fn catTetra(p : vec3<f32>, s : f32) -> f32 {
 }
 
 // IFS depth that follows the quality ladder's iteration budget, so a low rung
-// does less recursion: u.detail.y runs 6..18 across the ladder.
+// does less recursion: u.iterations runs 6..18 across the ladder.
 fn catLevels(lo : i32, hi : i32) -> i32 {
-  return clamp(i32(u.detail.y) - 4, lo, hi);
+  return clamp(i32(u.iterations) - 4, lo, hi);
 }
 
 // ---- Triply periodic minimal surfaces -----------------------------------------
@@ -374,12 +374,13 @@ fn catStellaFractal(pos : vec3<f32>) -> DEResult {
 }
 
 // Kaleidoscopic IFS, octahedral: fold into one chamber of the octahedral group,
-// twist, then scale away from a corner. Folds and the rotation are isometries
+// twist, then scale away from a corner. These constants pierce a cube with
+// eight-pointed tunnels; most others close up into a lump. Folds and the rotation are isometries
 // or 1-Lipschitz, so dividing by the accumulated scale keeps it a bound.
 fn catKIFS(pos : vec3<f32>) -> DEResult {
-  const SCALE : f32 = 2.2;
-  let offset = vec3<f32>(1.0, 0.72, 0.38);
-  let axis = normalize(vec3<f32>(1.0, 1.0, 1.0));
+  const SCALE : f32 = 2.6;
+  let offset = vec3<f32>(1.0, 0.9, 0.9);
+  let axis = vec3<f32>(1.0, 0.0, 0.0);
   var p = pos * 1.25;
   var scale = 1.25;
   var trap = 1e9;
@@ -390,14 +391,14 @@ fn catKIFS(pos : vec3<f32>) -> DEResult {
     if (p.x < p.y) { p = p.yxz; }
     if (p.x < p.z) { p = p.zyx; }
     if (p.y < p.z) { p = p.xzy; }
-    p = catRot(p, axis, 0.26);
+    p = catRot(p, axis, 0.4);
     p = p * SCALE - offset * (SCALE - 1.0);
     scale = scale * SCALE;
     trap = min(trap, dot(p, p));
   }
   var res : DEResult;
   res.dist = sdBox(p, vec3<f32>(1.0)) / scale;
-  res.trap = clamp(0.1 + 0.25 * sqrt(trap), 0.0, 1.0);
+  res.trap = fract(0.1 + 0.8 * sqrt(trap));
   return res;
 }
 
@@ -544,19 +545,24 @@ fn catTorus(p : vec3<f32>, R : f32, r : f32) -> f32 {
 
 // Horn and spindle tori are drawn as thin shells with a quarter cut away, so the
 // place where the tube meets itself (horn) or passes through itself (spindle)
-// can be seen. min(x, z) is the distance to the removed quarter.
+// can be seen. The removed quarter faces the opening view (+x) and the ring is
+// tipped toward it, so the first thing on screen is the cut, not a cap.
 fn catCutTorus(pos : vec3<f32>, R : f32, r : f32) -> DEResult {
-  let t = catTorus(pos, R, r);
+  let p = catRot(pos, vec3<f32>(0.0, 0.0, 1.0), -0.6);
+  let t = catTorus(p, R, r);
   let shell = abs(t) - 0.02;
   var res : DEResult;
-  res.dist = max(shell, min(pos.x, pos.z));
-  res.trap = select(0.3, 0.7, t < 0.0) + 0.1 * clamp(pos.y, -1.0, 1.0);
+  // Distance to the removed wedge x > |z|.
+  res.dist = max(shell, (p.x - abs(p.z)) * 0.70710678);
+  res.trap = select(0.3, 0.7, t < 0.0) + 0.1 * clamp(p.y, -1.0, 1.0);
   return res;
 }
 
 fn catLinkedTori(pos : vec3<f32>) -> DEResult {
-  let d1 = catTorus(pos - vec3<f32>(-0.32, 0.0, 0.0), 0.55, 0.13);
-  let q = pos - vec3<f32>(0.32, 0.0, 0.0);
+  // Turned so that neither ring is edge-on from the opening view.
+  let p = catRot(pos, vec3<f32>(0.0, 0.70710678, 0.70710678), 0.9);
+  let d1 = catTorus(p - vec3<f32>(-0.32, 0.0, 0.0), 0.55, 0.13);
+  let q = p - vec3<f32>(0.32, 0.0, 0.0);
   let d2 = catTorus(vec3<f32>(q.x, q.z, q.y), 0.55, 0.13);
   var res : DEResult;
   res.dist = min(d1, d2);
@@ -581,7 +587,8 @@ fn catGenus2(pos : vec3<f32>) -> DEResult {
     res.trap = 0.4;
     return res;
   }
-  let q = pos / S;
+  // The figure-eight lies in a plane; turn that plane to face the opening view.
+  let q = catRot(pos.zyx, vec3<f32>(0.0, 1.0, 0.0), 0.5) / S;
   let f = catGenus2F(q);
   let h = 1e-3;
   let g = vec3<f32>(

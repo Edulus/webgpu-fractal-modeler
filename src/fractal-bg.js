@@ -12,17 +12,13 @@
 //
 // No build step, no dependencies. Runs from file://. See README.md.
 
-import { FRACTAL_WGSL } from './shaders/fractal.wgsl.js';
-import { MATERIAL_WGSL } from './shaders/material.wgsl.js';
-import { COMPOSITE_WGSL, BLOOM_LEVELS } from './shaders/composite.wgsl.js';
-import { TEMPORAL_WGSL } from './shaders/temporal.wgsl.js';
-import { FRACTAL_IDS, CAM_RADIUS, shapeKind } from './shapes.js';
-import { ATTRACTORS, ATTRACTOR_FOR_SHAPE, buildTrajectory, trajectoryPoints } from './attractors.js';
-import { ATTRACTOR_WGSL } from './shaders/attractor.wgsl.js';
+import { GpuResources } from './gpu.js';
+import { U, UNIFORM_FLOATS, GEOMETRY_SLOTS, YAW_WORLD_UP } from './uniforms.js';
+import { BLOOM_LEVELS } from './shaders/composite.wgsl.js';
+import { FRACTAL_IDS, SHAPES, KINDS, CAM_RADIUS, shapeKind } from './shapes.js';
 import {
-  LADDER, TOP, PRESET_RUNG, BUDGET_MS,
-  govInit, govSample, govResync, rung, clampIndex, showcaseIndex, planMode, maxRungForLimit,
-  dprCapFor,
+  LADDER, TOP, PRESET_RUNG,
+  govSample, govResync, clampIndex, showcaseIndex, planMode, maxRungForLimit, dprCapFor,
 } from './quality.js';
 import {
   temporalJitter, temporalAllowed, planTemporalFrame, STILL_CAP,
@@ -30,13 +26,13 @@ import {
 import { startProbeReadback } from './probe.js';
 import { getPalette } from './palettes.js';
 import { packParams, clampParams, defaultsFor, paramsFor } from './shape-params.js';
-import { clampStops, averageColor, MAX_STOPS } from './palette-io.js';
+import { clampStops, averageColor } from './palette-io.js';
 import {
   makeFlyCamera, stepFlyCamera, aimFlyCamera, dollyFlyCamera, scaleFlySpeed,
   usableClearance, orbitDragScale, pinchZoomFactor, pinchDollyDistance,
   orbitBasis, orbitPoseFromView, orbitRatesFromSamples, flickVelocity, FLICK_WINDOW_MS,
   driftFloor, decayMomentum, DRIFT_RATE, FLY_SPEED_MIN, FLY_SPEED_MAX,
-  planDeviceLoss, MAX_REINITS,
+  planDeviceLoss, viewProjection,
 } from './camera.js';
 
 // Reduced-motion suppresses autonomous colour cycling, but a user moving
@@ -50,145 +46,12 @@ export function colorCycleNeedsLoop(reducedMotion, controls, explicit, rate) {
   return !reducedMotion || !!controls || (!!explicit && Number(rate) > 0);
 }
 
-// ---- Uniform buffer layout (mirror of the WGSL Uniforms struct) -----------
-// 56 f32 slots = 224 bytes. Byte offset = slot * 4.
-const U = {
-  resolution: 0, // vec2 -> slots 0,1
-  time: 2,
-  dpr: 3,
-  camPos: 4, // vec3 -> 4,5,6
-  fov: 7,
-  camTarget: 8, // vec3 -> 8,9,10
-  fractalType: 11,
-  power: 12,
-  mbScale: 13,
-  mbMinRadius: 14,
-  mbFixedRadius: 15,
-  paletteA: 16, // vec4 -> 16..19
-  paletteB: 20,
-  paletteC: 24,
-  paletteD: 28,
-  glowStrength: 32,
-  fogDensity: 33,
-  shadowSoftness: 34,
-  aoStrength: 35,
-  qualityScale: 36,
-  bgMode: 37,
-  reducedMotion: 38,
-  flyMode: 39,
-  viewProj: 40, // mat4 -> slots 40..55 (byte 160, 16-byte aligned)
-  jitter: 56,   // vec2 -> 56,57 (byte 224)
-  accumWeight: 58,
-  edgeAAGain: 59,   // blend multiplier; 0 means leave the image alone
-  paletteMode: 60,  // 0 = cosine preset, 1 = imported stop ramp
-  rampCount: 61,
-  colorCycle: 62,   // palette cycles per second; 0 = static
-  colorPhase: 63,   // live palette-coordinate offset, in turns
-  ramp: 64,         // 8 * vec4 -> slots 64..95 (byte 256)
-  // Post-chain image adjustments, applied in the composite pass only, so
-  // changing them never re-marches the scene or resets accumulation.
-  // (exposure, contrast, saturation, hue turns). Byte 384, 16-byte aligned.
-  imageAdjust: 96,
-  detail: 100,
-  // Per-shape mathematical parameters: two vec4, eight floats, holding only the
-  // ACTIVE shape's values. Dedicated storage rather than smuggled inside
-  // imageAdjust, which is what the previous attempt did -- that forced the
-  // composite pass to decode its own controls back out of packed integers
-  // before it could use them, and coupled two features with nothing to do with
-  // one another. Appended after detail so the material, composite and attractor
-  // shaders, whose structs end there, stay valid against this buffer.
-  //
-  // power / mbScale / mbMinRadius / mbFixedRadius above are RETIRED by this and
-  // now written as zero. They are left declared because the struct is repeated
-  // in four shader files and removing a field shifts every offset after it; only
-  // fractal.wgsl ever read them, and it reads shapeParams now.
-  shapeParams: 104,   // 2 * vec4 -> slots 104..111 (byte 416, 16-byte aligned)
-  // Temporal reprojection of moving frames (temporal.wgsl.js): the previous
-  // frame's camera, how much of its result to keep, and its explorer yaw.
-  prevCamPos: 112,    // vec3 -> 112..114 (byte 448)
-  historyWeight: 115,
-  prevCamTarget: 116, // vec3 -> 116..118
-  prevYaw: 119,
-  // (hit-cone radius in render pixels or 0, output sharpening, spare, spare)
-  temporal: 120,      // vec4 -> 120..123 (byte 480)
-};
-const UNIFORM_FLOATS = 124;
-const UNIFORM_BYTES = UNIFORM_FLOATS * 4; // 496
-
-// The uniform slots that define WHAT is drawn: camera, clock, shape and march
-// settings. Two frames that agree on all of these trace identical rays, so
-// their samples can be averaged exactly. Everything else in the block is
-// either post-chain state (palette, colour cycle, image controls, backdrop),
-// which never invalidates stored material, or changes every frame by design
-// (jitter, weights, the previous camera).
-const GEOMETRY_SLOTS = (() => {
-  const out = [];
-  const span = (from, n) => { for (let i = 0; i < n; i++) out.push(from + i); };
-  span(U.resolution, 2); span(U.time, 1);
-  span(U.camPos, 3); span(U.fov, 1); span(U.camTarget, 3); span(U.fractalType, 1);
-  span(U.glowStrength, 4); span(U.qualityScale, 1); span(U.flyMode, 1);
-  span(U.detail, 4); span(U.shapeParams, 8);
-  return out;
-})();
-
-// The shape registry -- ids, kinds and orbit distances -- lives in shapes.js,
-// shared with the shaders and diagnostics. Notes on individual ids (the retired
-// Penrose relief at 8, why the Schottky and honeycomb entries must stay
-// adjacent) are kept there and beside their estimators.
-// The registry is keyed by name while the renderer works in ids, so the two
-// need one bridge. Built once from FRACTAL_IDS rather than restated, so it
-// cannot drift from it.
-const FRACTAL_NAMES = Object.fromEntries(
-  Object.entries(FRACTAL_IDS).map(([name, id]) => [id, name]));
-
 function shapeName(id) {
-  return FRACTAL_NAMES[id] ?? 'mandelbulb';
+  return SHAPES[id]?.name ?? 'mandelbulb';
 }
 
-function isAttractorType(id) {
-  return shapeKind(id) === 'line';
-}
-
-// A distance-estimated surface: anything that is neither line geometry nor a
-// volumetric field. Stated as an exclusion rather than "id <= <last surface>"
-// because surfaces are no longer one contiguous block, and because naming the
-// last surface means every new surface has to remember to update this.
-function isSurfaceType(id) {
-  return shapeKind(id) === 'surface';
-}
-
-// Quality tiers -> internal-resolution scale factor.
-// The named presets pin a rung of the ladder in quality.js, so a fixed mode and
-// an adaptive one describe quality in the same units.
-const QUALITY_SCALE = Object.fromEntries(
-  Object.entries(PRESET_RUNG).map(([k, i]) => [k, LADDER[i].scale]));
-
-// Camera orbit distance per fractal — each estimator lives at a different
-// world scale, so a single radius would sit inside the larger ones.
-// Indexed by fractal id (see FRACTAL_IDS).
-// mandelbulb, mandelbox, menger, julia, apollonian, spherepack, encrusted,
-// surfacepack, penrose, gyroid, kleinian, barth, schottky, schottkyh,
-// tetrabrot, envoct, envdodec, hyp534, hyp435, hyp534t, hyp534o, hyp435t,
-// hyp435o, kleinpack, engel, attractor(Aizawa), lorenz, rossler, cosmicweb
-// The Penrose disc is wide and flat, so it needs a little more room than the
-// roughly ball-shaped estimators to sit inside the frame edge-on. The Barth
-// sextic clips at radius 2.0, the largest here, and its 4.6 keeps the same
-// fraction of the frame the others use at this field of view.
-// The Schottky orbit is compact -- measured extent is radius 0.6 at tangency,
-// 0.76 separated -- so it needs a much closer orbit than anything else here.
-// The Tetrabrot's measured bounding radius is 1.483, so 3.4 frames it to the
-// same fraction of the view the other models use at this field of view.
-// The envelope solids' spikes reach their apexes: measured 1.2247 for the
-// octahedral seed and 2.4899 for the dodecahedral one.
-// The honeycombs are clipped to radius 0.85 inside the Poincare ball, so they
-// need the closest orbit of anything here. The sphere packing is clipped at
-// 0.95 instead, because its spheres are tangent to the boundary and a tighter
-// clip would slice a cap off every one of them.
-// The quasicrystal is clipped at 1.25, between the honeycombs' 0.85 and the
-// Barth sextic's 2.0, and 3.1 frames it to the same fraction of the view.
-// CAM_RADIUS is imported from shapes.js (one entry per id).
-
-// Trajectory point counts are per attractor (attractors.js: trajectoryPoints).
+// The vertical field of view, in radians.
+const FOV = 1.05;
 
 // Progressive accumulation. While the view is still, frames are re-rendered
 // with a subpixel offset and averaged, which resolves the aliasing the
@@ -214,52 +77,6 @@ function r2jitter(i) {
     ((0.5 + R2_A2 * (i + 1)) % 1) - 0.5,
   ];
 }
-
-// ---- Small column-major mat4 helpers (WebGPU depth range [0,1]) ----
-function mat4Perspective(out, fovy, aspect, near, far) {
-  const f = 1 / Math.tan(fovy / 2);
-  out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
-  out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
-  out[8] = 0; out[9] = 0; out[10] = far / (near - far); out[11] = -1;
-  out[12] = 0; out[13] = 0; out[14] = (far * near) / (near - far); out[15] = 0;
-}
-
-function mat4LookAt(out, eye, center, up) {
-  let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
-  const zl = Math.hypot(zx, zy, zz) || 1;
-  zx /= zl; zy /= zl; zz /= zl;
-  let xx = up[1] * zz - up[2] * zy;
-  let xy = up[2] * zx - up[0] * zz;
-  let xz = up[0] * zy - up[1] * zx;
-  const xl = Math.hypot(xx, xy, xz) || 1;
-  xx /= xl; xy /= xl; xz /= xl;
-  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-  out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
-  out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
-  out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
-  out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
-  out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
-  out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
-  out[15] = 1;
-}
-
-function mat4Mul(out, a, b) {
-  for (let c = 0; c < 4; c++) {
-    for (let r = 0; r < 4; r++) {
-      out[c * 4 + r] =
-        a[r] * b[c * 4] +
-        a[4 + r] * b[c * 4 + 1] +
-        a[8 + r] * b[c * 4 + 2] +
-        a[12 + r] * b[c * 4 + 3];
-    }
-  }
-}
-
-const HDR_FORMAT = 'rgba16float';
-// Ray distance per pixel, for temporal reprojection. One channel; half float
-// is ample, since an error in it only matters in proportion to how far the
-// camera moved in one frame.
-const DEPTH_FORMAT = 'r16float';
 
 // Moving frames stop the march at the pixel's footprint: a cone this many
 // render pixels in radius (see hitEpsilon() in material.wgsl.js).
@@ -298,16 +115,11 @@ export async function initFractalBackground(canvas, options = {}) {
   // ---- State shared across (re)inits ----
   const state = {
     adapter: null,
-    device: null,
     context: null,
     format: null,
-    sampler: null,
-    uniformBuffer: null,
+    pendingDevice: null,     // the device init() is building on
+    gpu: null,               // GpuResources for the live device (gpu.js)
     uniformData: new Float32Array(UNIFORM_FLOATS),
-    uniformU32: null, // aliased view (unused for now; all fields are f32)
-    pipelines: {},
-    targets: null, // material/depth/history/bloom textures + views (see createTargets)
-    bindGroups: {},
     // config
     fractalType: FRACTAL_IDS[opts.fractal] ?? 0,
     // Mathematical parameters of the ACTIVE shape only, kept as named values
@@ -329,12 +141,9 @@ export async function initFractalBackground(canvas, options = {}) {
     running: false,
     disposed: false,
     rafId: 0,
-    startTime: 0,
     lastFrameTime: 0,
     animTime: 0, // accumulated animation clock (respects reduced motion)
     dpr: 1,
-    cssW: 1,
-    cssH: 1,
     // adaptive quality: the governor's own state lives in quality.js and is
     // pure, so it can be unit-tested without a GPU.
     gov: null,
@@ -343,12 +152,11 @@ export async function initFractalBackground(canvas, options = {}) {
     rungCap: TOP,
     showcaseRung: -1,
     fpsEMA: 60,
-    slowFrames: 0,
-    fastFrames: 0,
     // input parallax
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
-    autoOrbit: true,      // time-driven camera drift (background feel)
+    autoOrbit: true,      // whether the ambient view's camera drifts
+    driftTime: 0,         // the ambient camera's clock; stops with autoOrbit
     controls: false,      // drag/pinch/wheel interaction enabled
     explorer: false,      // model-explorer preset (opaque, no auto-drift)
     // The orbit camera keeps an explicit target and distance rather than a
@@ -388,10 +196,6 @@ export async function initFractalBackground(canvas, options = {}) {
     // Clearance at the camera, read back from the GPU one frame late. Only the
     // GPU can evaluate the distance estimators, and fly speed scales by this so
     // travel feels the same close up as in open space.
-    // One object per device: { buffer, staging, bindGroup, busy }. Everything
-    // about the probe's readback lives on it, so a readback that finishes late
-    // can only ever touch the buffers it was started on (see issueProbeReadback).
-    probe: null,
     probeDist: Infinity,
     probeHit: -1,        // centre-ray surface distance, -1 = miss
     probeAt: 0,          // last probe dispatch, for throttling
@@ -405,7 +209,7 @@ export async function initFractalBackground(canvas, options = {}) {
     historyIndex: 0,         // which history pair holds the latest resolve
     frameCount: 0,           // drives the moving-frame jitter sequence
     geometryKey: new Float32Array(GEOMETRY_SLOTS.length),
-    prevCam: new Float32Array(7), // last frame's camPos, camTarget, yaw
+    prevCam: null,           // last frame's { pos, target, yaw }
     settleRaf: 0,
     // Palette cycles per second. Phase advances independently of the geometry
     // clock so it keeps moving after progressive accumulation has converged.
@@ -433,13 +237,6 @@ export async function initFractalBackground(canvas, options = {}) {
     tapStart: null,
     tapTime: 0,
   };
-  state.uniformU32 = new Uint32Array(state.uniformData.buffer);
-
-  // Scratch matrices, reused each frame (no per-frame allocation).
-  const _proj = new Float32Array(16);
-  const _view = new Float32Array(16);
-  const _viewProj = new Float32Array(16);
-
   const reducedMotionMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
   const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
 
@@ -473,379 +270,9 @@ export async function initFractalBackground(canvas, options = {}) {
     return device;
   }
 
-  // ---- Pipeline / resource creation (once per device) ----
-  function createStaticResources() {
-    const device = state.device;
-
-    state.uniformBuffer = device.createBuffer({
-      size: UNIFORM_BYTES,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-
-    state.sampler = device.createSampler({
-      magFilter: 'linear',
-      minFilter: 'linear',
-      addressModeU: 'clamp-to-edge',
-      addressModeV: 'clamp-to-edge',
-    });
-
-    // Keep the original module for the clearance compute entry point. The
-    // material module contains the same estimators plus fs_material, which is
-    // the palette-independent fragment entry point used for drawing.
-    const fractalModule = device.createShaderModule({ code: FRACTAL_WGSL });
-    const materialModule = device.createShaderModule({ code: MATERIAL_WGSL });
-    const compositeModule = device.createShaderModule({ code: COMPOSITE_WGSL });
-
-    const raymarchBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-      ],
-    });
-    const probeBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-      ],
-    });
-    const blurBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      ],
-    });
-    const resolveBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      ],
-    });
-    const compositeBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      ],
-    });
-
-    // Temporal resolve: this frame's material + aux + ray distance, and the
-    // previous frame's resolved material + aux. Depth is read with textureLoad.
-    const temporalBGL = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      ],
-    });
-
-    state._bgl = { raymarchBGL, probeBGL, blurBGL, resolveBGL, compositeBGL, temporalBGL };
-
-    // The clearance probe's two eight-byte buffers do not depend on the size of
-    // the render targets, so they are made once per device here -- not in
-    // createTargets(), which runs on every resize and rung change. Recreating
-    // them there left a readback in flight on the discarded staging buffer; when
-    // it finished it cleared the busy flag while a newer readback was still
-    // pending, and the next probe copied into a buffer that was waiting to be
-    // mapped. That is a validation error, and it repeated every probe interval
-    // until the pending map completed.
-    {
-      const buffer = device.createBuffer({
-        label: 'clearance-probe-storage',
-        size: 8,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-      });
-      const staging = device.createBuffer({
-        label: 'clearance-probe-staging',
-        size: 8,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-      });
-      state.probe = {
-        buffer,
-        staging,
-        busy: false,
-        bindGroup: device.createBindGroup({
-          layout: probeBGL,
-          entries: [
-            { binding: 0, resource: { buffer: state.uniformBuffer } },
-            { binding: 1, resource: { buffer } },
-          ],
-        }),
-      };
-    }
-
-    // Progressive accumulation is done by fixed-function blending directly in
-    // the material targets. For sample n, source contributes 1/(n+1) and the
-    // existing average contributes n/(n+1). This is mathematically identical
-    // to the old ping-pong fs_accum pass but works for both MRT attachments and
-    // removes two full-resolution textures plus one fullscreen pass.
-    const averageBlend = {
-      color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
-      alpha: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' },
-    };
-    const weightedAddBlend = {
-      color: { srcFactor: 'constant', dstFactor: 'one', operation: 'add' },
-      alpha: { srcFactor: 'constant', dstFactor: 'one', operation: 'add' },
-    };
-
-    const attractorModule = device.createShaderModule({ code: ATTRACTOR_WGSL });
-    state.pipelines.attractor = device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [raymarchBGL] }),
-      vertex: {
-        module: attractorModule,
-        entryPoint: 'vs_line',
-        buffers: [{
-          arrayStride: 16,
-          attributes: [
-            { shaderLocation: 0, offset: 0, format: 'float32x3' },
-            { shaderLocation: 1, offset: 12, format: 'float32' },
-          ],
-        }],
-      },
-      fragment: {
-        module: attractorModule,
-        entryPoint: 'fs_line',
-        targets: [
-          { format: HDR_FORMAT, blend: weightedAddBlend },
-          { format: HDR_FORMAT, blend: weightedAddBlend },
-          // Lines carry no depth of their own; keep the background draw's.
-          { format: DEPTH_FORMAT, writeMask: 0 },
-        ],
-      },
-      primitive: { topology: 'line-strip' },
-    });
-
-    state.pipelines.raymarch = device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [raymarchBGL] }),
-      vertex: { module: materialModule, entryPoint: 'vs_main' },
-      fragment: {
-        module: materialModule,
-        entryPoint: 'fs_material',
-        targets: [
-          { format: HDR_FORMAT, blend: averageBlend },
-          { format: HDR_FORMAT, blend: averageBlend },
-          // Ray distance: overwritten each frame, never averaged.
-          { format: DEPTH_FORMAT },
-        ],
-      },
-      primitive: { topology: 'triangle-list' },
-    });
-
-    // Temporal resolve -> the history pair not being read this frame.
-    const temporalModule = device.createShaderModule({ code: TEMPORAL_WGSL });
-    state.pipelines.temporal = device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [temporalBGL] }),
-      vertex: { module: temporalModule, entryPoint: 'vs_main' },
-      fragment: {
-        module: temporalModule,
-        entryPoint: 'fs_temporal',
-        targets: [{ format: HDR_FORMAT }, { format: HDR_FORMAT }],
-      },
-      primitive: { topology: 'triangle-list' },
-    });
-
-    state.pipelines.probe = device.createComputePipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [probeBGL] }),
-      compute: { module: fractalModule, entryPoint: 'cs_probe' },
-    });
-
-    // Bloom chain: resolve+prefilter+downsample, downsample, additive upsample.
-    const bloomPipeline = (entryPoint, layout, blend) => device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module: compositeModule, entryPoint: 'vs_main' },
-      fragment: { module: compositeModule, entryPoint, targets: [{ format: HDR_FORMAT, blend }] },
-      primitive: { topology: 'triangle-list' },
-    });
-    state.pipelines.bloomPrefilter = bloomPipeline('fs_bloom_prefilter', resolveBGL);
-    state.pipelines.bloomDown = bloomPipeline('fs_bloom_down', blurBGL);
-    state.pipelines.bloomUp = bloomPipeline('fs_bloom_up', blurBGL, {
-      color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-      alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
-    });
-
-    state.pipelines.composite = device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [compositeBGL] }),
-      vertex: { module: compositeModule, entryPoint: 'vs_main' },
-      fragment: { module: compositeModule, entryPoint: 'fs_composite', targets: [{ format: state.format }] },
-      primitive: { topology: 'triangle-list' },
-    });
-  }
-
-  // ---- Offscreen render targets (recreated on resize / quality change) ----
-  function destroyTargets() {
-    const T = state.targets;
-    if (!T) return;
-    T.sceneTex.destroy();
-    T.auxTex.destroy();
-    T.depthTex.destroy();
-    for (const pair of T.history) { pair.scene.destroy(); pair.aux.destroy(); }
-    for (const t of T.bloomTex) t.destroy();
-    state.targets = null;
-  }
-
-  function createTargets(renderW, renderH) {
-    const device = state.device;
-    destroyTargets();
-
-    // COPY_SRC/COPY_DST let the two averages hand over to each other: temporal
-    // history seeds the in-place accumulation when the view comes to rest, and
-    // the accumulated image seeds history when it starts moving again.
-    const materialUsage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
-                        | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST;
-    const mk = (w, h, format = HDR_FORMAT, usage =
-      GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING) =>
-      device.createTexture({ size: { width: w, height: h }, format, usage });
-
-    // Two full-resolution material attachments replace RGB + two accumulation
-    // ping-pong textures. They are averaged in place by blend constants.
-    const sceneTex = mk(renderW, renderH, HDR_FORMAT, materialUsage);
-    const auxTex = mk(renderW, renderH, HDR_FORMAT, materialUsage);
-    const depthTex = mk(renderW, renderH, DEPTH_FORMAT);
-
-    // Temporal history: two material pairs, one read and one written each
-    // moving frame. Only allocated where temporal filtering is in use -- it
-    // doubles the material memory, and supersampled rungs do not need it.
-    const history = [];
-    if (temporalAllowed(state.taaOn, state.qualityScale)) {
-      for (let i = 0; i < 2; i++) {
-        const scene = mk(renderW, renderH, HDR_FORMAT, materialUsage);
-        const aux = mk(renderW, renderH, HDR_FORMAT, materialUsage);
-        history.push({ scene, aux, sceneView: scene.createView(), auxView: aux.createView() });
-      }
-    }
-
-    // Bloom chain: level 0 is half the internal resolution, each further level
-    // half again.
-    const bloomTex = [];
-    for (let i = 0, w = renderW, h = renderH; i < BLOOM_LEVELS; i++) {
-      w = Math.max(1, w >> 1);
-      h = Math.max(1, h >> 1);
-      bloomTex.push(mk(w, h));
-    }
-
-    const sceneView = sceneTex.createView();
-    const auxView = auxTex.createView();
-    const depthView = depthTex.createView();
-    const bloomView = bloomTex.map((t) => t.createView());
-
-    state.targets = {
-      sceneTex, auxTex, depthTex, history, bloomTex,
-      sceneView, auxView, depthView, bloomView,
-      w: renderW, h: renderH,
-    };
-    state.accumSamples = 0;
-    // New textures hold nothing: no history to reproject, no average to seed.
-    state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
-    state.historyIndex = 0;
-
-    const ub = { buffer: state.uniformBuffer };
-    state.bindGroups.raymarch = device.createBindGroup({
-      layout: state._bgl.raymarchBGL,
-      entries: [{ binding: 0, resource: ub }],
-    });
-
-    // The post chain reads material from one of three places: the in-place
-    // targets (index 0: accumulating, or temporal filtering off), or whichever
-    // history pair the temporal resolve wrote this frame (index 1 + pair).
-    const sources = [{ sceneView, auxView }, ...history];
-    const textureGroup = (view) => device.createBindGroup({
-      layout: state._bgl.blurBGL,
-      entries: [
-        { binding: 0, resource: ub },
-        { binding: 1, resource: state.sampler },
-        { binding: 2, resource: view },
-      ],
-    });
-
-    state.bindGroups.bloomPrefilter = sources.map((src) => device.createBindGroup({
-      layout: state._bgl.resolveBGL,
-      entries: [
-        { binding: 0, resource: ub },
-        { binding: 1, resource: state.sampler },
-        { binding: 2, resource: src.sceneView },
-        { binding: 3, resource: src.auxView },
-      ],
-    }));
-    // bloomLevel[i] samples bloom level i, for the next downsample or upsample.
-    state.bindGroups.bloomLevel = bloomView.map(textureGroup);
-    state.bindGroups.composite = sources.map((src) => device.createBindGroup({
-      layout: state._bgl.compositeBGL,
-      entries: [
-        { binding: 0, resource: ub },
-        { binding: 1, resource: state.sampler },
-        { binding: 2, resource: src.sceneView },
-        { binding: 3, resource: src.auxView },
-        { binding: 4, resource: bloomView[0] },
-      ],
-    }));
-    // temporal[i] READS history pair i (and writes the other one).
-    state.bindGroups.temporal = history.map((pair) => device.createBindGroup({
-      layout: state._bgl.temporalBGL,
-      entries: [
-        { binding: 0, resource: ub },
-        { binding: 1, resource: state.sampler },
-        { binding: 2, resource: sceneView },
-        { binding: 3, resource: auxView },
-        { binding: 4, resource: depthView },
-        { binding: 5, resource: pair.sceneView },
-        { binding: 6, resource: pair.auxView },
-      ],
-    }));
-  }
-
-  // ---- Strange attractors: integrate the trajectory into line geometry ----
-  // Each attractor is defined by an ODE with no closed-form distance function,
-  // so it can't be sphere-traced. We integrate it to exact float positions and
-  // upload those as a vertex buffer drawn as a line strip — vector geometry,
-  // so it stays crisp at any zoom (a baked voxel grid would quantize it).
-  //
-  // Per-attractor config: the derivative, integration step, and a fit transform
-  // (center + scale) placing the attractor in roughly [-1,1]^3. Lorenz is large
-  // and fast-moving, so it needs a much smaller dt than the compact Aizawa.
-  // The attractors themselves (derivatives, steps, measured fits) are in
-  // attractors.js, where Node can test them.
-
-
-  // Integrate with RK4 so the path stays accurate at larger steps (fewer,
-  // better-placed points beat many sloppy Euler ones). Writes interleaved
-  // [x, y, z, age] vertices.
-  function buildAttractorTrajectory(variant) {
-    const cfg = ATTRACTORS[variant] || ATTRACTORS.aizawa;
-    const N = trajectoryPoints(cfg);
-    // Integration, fit and speed colouring live in attractors.js (tested there).
-    const verts = buildTrajectory(cfg, N);
-
-    if (state.trajBuffer) state.trajBuffer.destroy();
-    state.trajBuffer = state.device.createBuffer({
-      size: verts.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    state.device.queue.writeBuffer(state.trajBuffer, 0, verts);
-    state.trajCount = N;
-    state.trajVariant = variant;
-  }
-
-  // Which attractor a given fractal id maps to.
-  function attractorVariantForType(ft) {
-    return ATTRACTOR_FOR_SHAPE[shapeName(ft)] ?? 'aizawa';
-  }
-
-  // (Re)build the trajectory if missing or holding a different attractor.
-  function ensureAttractorTrajectory() {
-    if (!state.device) return;
-    const v = attractorVariantForType(state.fractalType);
-    if (!state.trajBuffer || state.trajVariant !== v) buildAttractorTrajectory(v);
-  }
-
   // ---- Resize handling ----
   function resize() {
+    if (!state.gpu) return;
     // 2 normally; 3 in 'ultra' (see dprCapFor in quality.js).
     const dprCap = dprCapFor(state.qualityMode);
     const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
@@ -854,15 +281,13 @@ export async function initFractalBackground(canvas, options = {}) {
     const cssH = Math.max(1, rect.height || window.innerHeight);
 
     state.dpr = dpr;
-    state.cssW = cssW;
-    state.cssH = cssH;
 
     // Every texture here is bounded by the adapter's 2D limit, which WebGPU only
     // guarantees to be 8192. That was unreachable while the internal scale was
     // capped at 1.0; supersampling makes it reachable, so both the swapchain and
     // the internal targets are fitted to it. The fit is a single factor applied
     // to BOTH axes, because scaling them independently would stretch the image.
-    const texLimit = state.device?.limits?.maxTextureDimension2D ?? 8192;
+    const texLimit = state.gpu.device.limits.maxTextureDimension2D;
     let pxW = Math.max(1, Math.round(cssW * dpr));
     let pxH = Math.max(1, Math.round(cssH * dpr));
     const swapFit = Math.min(1, texLimit / pxW, texLimit / pxH);
@@ -899,16 +324,20 @@ export async function initFractalBackground(canvas, options = {}) {
       renderH = Math.max(1, Math.floor(renderH * renderFit));
     }
 
-    createTargets(renderW, renderH);
+    if (state.gpu.resize(renderW, renderH, temporalAllowed(state.taaOn, state.qualityScale))) {
+      // New textures hold nothing: no average to extend, no history to reproject.
+      state.accumSamples = 0;
+      state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
+      state.historyIndex = 0;
+    }
 
     if (!state.running || reducedMotion()) {
-      renderFrame(performance.now(), true);
+      renderFrame(performance.now());
     }
   }
 
   // ---- Camera + animated parameters ----
   function updateUniforms(nowMs) {
-    const d = state.uniformData;
     const t = state.animTime;
     const rm = reducedMotion();
 
@@ -921,7 +350,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
     let camX, camY, camZ;
     let camUpX = 0, camUpY = 1, camUpZ = 0;
-    let tgtX = 0, tgtY = rm ? 0.0 : Math.sin(t * 0.05) * 0.05, tgtZ = 0;
+    let tgtX = 0, tgtY = rm ? 0.0 : Math.sin(state.driftTime * 0.05) * 0.05, tgtZ = 0;
 
     if (state.fly) {
       // Free flight: position is state and the look direction is independent of
@@ -979,8 +408,8 @@ export async function initFractalBackground(canvas, options = {}) {
       tgtX = o.target[0]; tgtY = o.target[1]; tgtZ = o.target[2];
     } else {
       // Background: hypnotic Lissajous drift.
-      const ax = rm ? 0.9 : t * 0.09;
-      const ay = rm ? 0.55 : t * 0.063;
+      const ax = rm ? 0.9 : state.driftTime * 0.09;
+      const ay = rm ? 0.55 : state.driftTime * 0.063;
       const px = rm ? 0 : state.parallax.x * radius * 0.2;
       const py = rm ? 0 : state.parallax.y * radius * 0.16;
       camX = Math.cos(ax) * radius + px;
@@ -1005,89 +434,57 @@ export async function initFractalBackground(canvas, options = {}) {
     }
 
 
-    // resolution / time / dpr
-    d[U.resolution] = state.targets ? state.targets.w : canvas.width;
-    d[U.resolution + 1] = state.targets ? state.targets.h : canvas.height;
-    d[U.time] = rm ? 1.7 : t;
-    d[U.dpr] = state.dpr;
+    state.lastCamPos = [camX, camY, camZ];
+    state.lastCamTarget = [tgtX, tgtY, tgtZ];
 
-    d[U.camPos] = camX;
-    d[U.camPos + 1] = camY;
-    d[U.camPos + 2] = camZ;
-    state.lastCamPos[0] = camX;
-    state.lastCamPos[1] = camY;
-    state.lastCamPos[2] = camZ;
-    state.lastCamTarget[0] = tgtX;
-    state.lastCamTarget[1] = tgtY;
-    state.lastCamTarget[2] = tgtZ;
-    d[U.fov] = 1.05; // radians
-
-    d[U.camTarget] = tgtX;
-    d[U.camTarget + 1] = tgtY;
-    d[U.camTarget + 2] = tgtZ;
-
-    d[U.fractalType] = state.fractalType;
-    // Retired -- see the layout note. Written explicitly rather than left alone
-    // so a stale value cannot outlive the estimator that used to read it.
-    d[U.power] = 0;
-    d[U.mbScale] = 0;
-    d[U.mbMinRadius] = 0;
-    d[U.mbFixedRadius] = 0;
-    for (let i = 0; i < 8; i++) d[U.shapeParams + i] = state.shapeParamsPacked[i];
-
-    // The rate remains public API state; the composite shader consumes the
-    // integrated phase. Separating this clock from animTime is what lets colour
-    // keep moving while geometry is frozen for progressive accumulation.
-    d[U.colorCycle] = state.colorCycle;
-    d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit)
-      ? state.colorPhase : 0.0;
-    const im = state.image;
-    const rg = LADDER[clampIndex(state.detailRung)];
-    d[U.detail] = rg.steps;
-    d[U.detail + 1] = rg.iters;
-    d[U.detail + 2] = rg.shade;
-    // Spare slot: Shape Explorer yaw, wrapped to [-PI,PI]. The shader uses it to
-    // build a pole-safe screen basis. 10 is a sentinel for the ordinary
-    // world-up camera path used outside the orbit viewer.
-    d[U.detail + 3] = (state.explorer && !state.fly)
+    const d = state.uniformData;
+    const targets = state.gpu.targets;
+    const kind = shapeKind(state.fractalType);
+    const rung = LADDER[clampIndex(state.detailRung)];
+    const accNow = accumulating(nowMs);
+    // Shape Explorer's yaw, wrapped to [-PI,PI]: it gives the shader a screen
+    // basis that stays defined at the poles.
+    const yaw = state.explorer && !state.fly
       ? Math.atan2(Math.sin(state.orbit.yaw), Math.cos(state.orbit.yaw))
-      : 10;
+      : YAW_WORLD_UP;
 
-    d[U.imageAdjust] = im.exposure;
-    d[U.imageAdjust + 1] = im.contrast;
-    d[U.imageAdjust + 2] = im.saturation;
-    d[U.imageAdjust + 3] = im.hue;
+    d[U.resolution] = targets.width;
+    d[U.resolution + 1] = targets.height;
+    d[U.time] = rm ? 1.7 : t;
+    d[U.fov] = FOV;
+    d.set(state.lastCamPos, U.camPos);
+    d.set(state.lastCamTarget, U.camTarget);
+    d[U.yaw] = yaw;
+    d[U.shapeKind] = KINDS[kind];
+    d.set(state.shapeParamsPacked, U.shapeParams);
 
-    const p = state.palette;
-    const ramp = state.paletteRamp;
-    d[U.paletteMode] = ramp ? 1 : 0;
-    d[U.rampCount] = ramp ? ramp.length : 0;
-    if (ramp) {
-      for (let i = 0; i < MAX_STOPS; i++) {
-        const c = ramp[Math.min(i, ramp.length - 1)];
-        d[U.ramp + i * 4] = c[0];
-        d[U.ramp + i * 4 + 1] = c[1];
-        d[U.ramp + i * 4 + 2] = c[2];
-        d[U.ramp + i * 4 + 3] = 0;
-      }
-    }
-    // paletteA doubles as the background tint, which backgroundColor() reads
-    // directly in both modes — so an imported ramp writes its mean here.
-    d[U.paletteA] = p.a[0]; d[U.paletteA + 1] = p.a[1]; d[U.paletteA + 2] = p.a[2]; d[U.paletteA + 3] = 0;
-    d[U.paletteB] = p.b[0]; d[U.paletteB + 1] = p.b[1]; d[U.paletteB + 2] = p.b[2]; d[U.paletteB + 3] = 0;
-    d[U.paletteC] = p.c[0]; d[U.paletteC + 1] = p.c[1]; d[U.paletteC + 2] = p.c[2]; d[U.paletteC + 3] = 0;
-    d[U.paletteD] = p.d[0]; d[U.paletteD + 1] = p.d[1]; d[U.paletteD + 2] = p.d[2]; d[U.paletteD + 3] = 0;
-
+    d[U.marchSteps] = rung.steps;
+    d[U.iterations] = rung.iters;
+    d[U.fullShading] = rung.shade;
+    d[U.qualityScale] = state.qualityScale;
     d[U.glowStrength] = 1.0;
     d[U.fogDensity] = 0.5;
     d[U.shadowSoftness] = 12.0;
     d[U.aoStrength] = 0.85;
-    d[U.qualityScale] = state.qualityScale;
-    d[U.bgMode] = state.transparent ? 0.0 : 1.0;
-    d[U.reducedMotion] = rm ? 1.0 : 0.0;
-    d[U.flyMode] = state.fly ? 1.0 : 0.0;
+    d[U.reducedMotion] = rm ? 1 : 0;
+    d[U.flyMode] = state.fly ? 1 : 0;
 
-    const accNow = accumulating(nowMs);
+    // Post chain.
+    const { palette, paletteRamp: ramp, image } = state;
+    d[U.bgMode] = state.transparent ? 0 : 1;
+    // paletteA doubles as the backdrop tint in both palette modes, so an
+    // imported ramp writes its mean there.
+    d.set(palette.a, U.paletteA);
+    d.set(palette.b, U.paletteB);
+    d.set(palette.c, U.paletteC);
+    d.set(palette.d, U.paletteD);
+    d[U.paletteMode] = ramp ? 1 : 0;
+    d[U.rampCount] = ramp ? ramp.length : 0;
+    if (ramp) ramp.forEach((stop, i) => d.set(stop, U.ramp + i * 4));
+    // The phase is integrated separately from animTime, which is what lets
+    // colour keep moving while geometry is frozen for accumulation.
+    d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit) ? state.colorPhase : 0;
+    d.set([image.exposure, image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
     // Is this the same picture as the last frame -- same camera, instant,
@@ -1098,10 +495,8 @@ export async function initFractalBackground(canvas, options = {}) {
       const v = d[GEOMETRY_SLOTS[i]];
       if (key[i] !== v) { geometrySame = false; key[i] = v; }
     }
-    const yaw = d[U.detail + 3];
     const plan = planTemporalFrame(state.temporal, {
-      allowed: temporalAllowed(state.taaOn, state.qualityScale)
-               && !!state.targets && state.targets.history.length === 2,
+      allowed: targets.history.length === 2,
       accumulating: accNow,
       accumSamples: state.accumSamples,
       geometrySame,
@@ -1110,264 +505,175 @@ export async function initFractalBackground(canvas, options = {}) {
     // Seeded from history: the average carries on from there, not from zero.
     state.accumSamples = plan.accumSamples;
     const temporalFrame = plan.mode === 'temporal';
+    const reprojecting = temporalFrame && plan.weight > 0;
 
-    // Subpixel offset. Accumulation walks its R2 sequence; a temporally
-    // filtered moving frame walks a short Halton cycle; a plain single-sample
-    // frame has none, so that path is exactly what it always was.
-    if (accNow && state.accumSamples < ACCUM_CAP) {
-      const j = r2jitter(state.accumSamples);
-      d[U.jitter] = j[0];
-      d[U.jitter + 1] = j[1];
-      d[U.accumWeight] = 1 / (state.accumSamples + 1);
-    } else if (temporalFrame) {
-      const j = temporalJitter(state.frameCount);
-      d[U.jitter] = j[0];
-      d[U.jitter + 1] = j[1];
-      d[U.accumWeight] = 1;
-    } else {
-      d[U.jitter] = 0; d[U.jitter + 1] = 0; d[U.accumWeight] = 1;
-    }
+    // Subpixel offset. Accumulation walks its R2 sequence, a temporally filtered
+    // frame a short Halton cycle, and a plain single-sample frame has none.
+    let jitter = [0, 0];
+    if (accNow && state.accumSamples < ACCUM_CAP) jitter = r2jitter(state.accumSamples);
+    else if (temporalFrame) jitter = temporalJitter(state.frameCount);
+    d.set(jitter, U.jitter);
 
-    // Reprojection camera: last frame's, or this frame's when there is no
-    // usable history (the weight is then zero and it is never consulted).
-    const pc = state.prevCam;
-    const havePrev = plan.weight > 0;
-    d[U.prevCamPos] = havePrev ? pc[0] : camX;
-    d[U.prevCamPos + 1] = havePrev ? pc[1] : camY;
-    d[U.prevCamPos + 2] = havePrev ? pc[2] : camZ;
-    d[U.prevCamTarget] = havePrev ? pc[3] : tgtX;
-    d[U.prevCamTarget + 1] = havePrev ? pc[4] : tgtY;
-    d[U.prevCamTarget + 2] = havePrev ? pc[5] : tgtZ;
-    d[U.prevYaw] = havePrev ? pc[6] : yaw;
+    // Last frame's camera, or this one's when there is no usable history (the
+    // weight is then zero and it is never consulted).
+    const now = { pos: state.lastCamPos, target: state.lastCamTarget, yaw };
+    const before = reprojecting ? state.prevCam : now;
+    d.set(before.pos, U.prevCamPos);
+    d.set(before.target, U.prevCamTarget);
+    d[U.prevYaw] = before.yaw;
     d[U.historyWeight] = plan.weight;
-    pc[0] = camX; pc[1] = camY; pc[2] = camZ;
-    pc[3] = tgtX; pc[4] = tgtY; pc[5] = tgtZ; pc[6] = yaw;
+    state.prevCam = now;
 
-    // A frame that is not being accumulated is a single sample per pixel (or a
-    // short temporal average of them), so it stops the march at the pixel's
-    // footprint. An accumulating frame keeps the fixed, finer epsilon: its 96
-    // samples resolve the sub-pixel detail that epsilon finds.
-    d[U.temporal] = accNow ? 0 : MOVING_CONE_RADIUS;
+    // A frame that is not being accumulated has one sample per pixel (or a short
+    // temporal average), so its march stops at the pixel's footprint. An
+    // accumulating one keeps the fixed, finer epsilon: its 96 samples resolve
+    // the sub-pixel detail that finds.
+    d[U.coneRadius] = accNow ? 0 : MOVING_CONE_RADIUS;
     // Sharpen only what the temporal filter softened.
-    d[U.temporal + 1] = temporalFrame && plan.weight > 0 ? TEMPORAL_SHARPEN : 0;
-    d[U.temporal + 2] = 0;
-    d[U.temporal + 3] = 0;
-    // Whether the image the composite pass is about to read is an average of
-    // several jittered samples, rather than a single one. accumWeight cannot
-    // answer this: a converged frame takes the branch above and writes 1, the
-    // same value a moving frame writes, because the raymarch is skipped and
-    // nothing consumes the weight. accumSamples alone cannot either, since it
-    // is not cleared by every path that stops accumulation -- holding a key
-    // leaves the old count in place while the view moves. Both conditions
-    // together are exact: accumulating, and more than one sample in.
-    // Two independent reasons to leave the image alone: the average already
-    // has more than one sample in it, or the filter is switched off for an
-    // A/B comparison. The shader asks one question, so both are folded here.
+    d[U.sharpen] = reprojecting ? TEMPORAL_SHARPEN : 0;
+    // The moving-edge filter is for frames that really are single-sample. An
+    // average of several jittered samples -- accumulated or reprojected -- has
+    // already resolved its silhouette, and filtering that again would soften it.
     const settled = accNow && state.accumSamples > 0;
-    d[U.edgeAAGain] = settled ? 0.0 : state.edgeAA;
-    // A third reason: the frame has been through the temporal resolve with
-    // history behind it, so its silhouette is already an average of jittered
-    // samples. The edge filter is for the frames that are still single-sample
-    // -- temporal filtering off, a supersampled rung, or the first frame after
-    // history was lost.
-    if (temporalFrame && plan.weight > 0) d[U.edgeAAGain] = 0.0;
+    d[U.edgeAAGain] = settled || reprojecting ? 0 : state.edgeAA;
 
-    // View-projection for the attractor line pass (matches the raymarcher's
-    // camera: same eye, target, and vertical FOV).
-    const aspect = (state.targets ? state.targets.w / state.targets.h : 1) || 1;
-    mat4Perspective(_proj, d[U.fov], aspect, 0.01, 100.0);
-    mat4LookAt(_view, [camX, camY, camZ],
-      [d[U.camTarget], d[U.camTarget + 1], d[U.camTarget + 2]],
-      [camUpX, camUpY, camUpZ]);
-    mat4Mul(_viewProj, _proj, _view);
-    d.set(_viewProj, U.viewProj);
+    if (kind === 'line') {
+      viewProjection(d.subarray(U.viewProj, U.viewProj + 16), state.lastCamPos, state.lastCamTarget,
+                     [camUpX, camUpY, camUpZ], FOV, targets.width / targets.height);
+    }
+    state.gpu.device.queue.writeBuffer(state.gpu.uniformBuffer, 0, d);
+  }
 
-    state.device.queue.writeBuffer(state.uniformBuffer, 0, state.uniformData);
+  // The current shape's pipelines, or null while they compile. The canvas keeps
+  // showing the last frame meanwhile, and a stopped renderer draws once they land.
+  function readyShape() {
+    const { gpu, fractalType } = state;
+    const shape = gpu.shape(fractalType);
+    if (shape.raymarch) return shape;
+    if (!shape.awaited) {
+      shape.awaited = true;
+      shape.ready.then(() => {
+        if (gpu === state.gpu && !state.running) renderFrame(performance.now());
+      }, (error) => {
+        console.error(`[fractal-bg] ${shapeName(fractalType)} failed to compile:`, error);
+      });
+    }
+    return null;
   }
 
   // ---- Single frame ----
-  function renderFrame(nowMs, force) {
-    if (state.disposed || !state.device || !state.targets) return;
+  // Returns whether a frame was drawn.
+  function renderFrame(nowMs) {
+    if (state.disposed || !state.gpu?.targets) return false;
+    const shape = readyShape();
+    if (!shape) return false;
 
-    // Acquire the swapchain first. If the context is not ready the whole frame
-    // is skipped BEFORE any state advances -- updateUniforms plans the temporal
-    // hand-overs, and a plan must not be recorded for a frame never drawn.
+    // Acquire the swapchain before any state advances: updateUniforms plans the
+    // temporal hand-overs, and a plan must not be recorded for a frame never drawn.
     let canvasView;
     try {
       canvasView = state.context.getCurrentTexture().createView();
     } catch (e) {
-      return; // context not ready (e.g. zero-size) — skip frame
+      return false; // context not ready (e.g. zero-size)
     }
 
     updateUniforms(nowMs);
 
-    const device = state.device;
-    const encoder = device.createCommandEncoder();
-    const T = state.targets;
+    const { gpu, temporalPlan: plan } = state;
+    const { scene, depth, history, bloom, width, height } = gpu.targets;
+    const { pipelines } = gpu;
+    const encoder = gpu.device.createCommandEncoder();
 
-    // Progressive accumulation state for this frame. Once the average has
-    // converged the raymarch is skipped entirely and the stored image is simply
-    // re-presented, which drops idle GPU load to the post chain alone.
-    const acc = accumulating(nowMs);
-    const converged = acc && state.accumSamples >= ACCUM_CAP;
-    const drawScene = !converged;
-    // Which accumulation half this frame writes; the other holds the average so
-    // far. When idle-converged, keep reading the half last written.
-    const par = acc ? (state.accumParity ^ (converged ? 1 : 0)) : 0;
-
-    // Clearance probe. Runs BEFORE any render pass: a compute pass sandwiched
-    // between render passes forces a tile-memory resolve and reload on the
-    // tile-based GPUs phones use, which costs far more than the probe itself.
-    //
-    // Also throttled rather than run every frame. It is a single thread marching
-    // the estimator, so the rest of the GPU waits on it; at 20Hz it is
-    // imperceptible for a speed control and for zoom re-pinning, both of which
-    // tolerate a stale reading by design.
-    const probeDue = nowMs - state.probeAt >= PROBE_INTERVAL_MS;
-    const doProbe = (state.fly || state.explorer) && state.pipelines.probe
-                    && state.probe && !state.probe.busy && probeDue
-                    // Every distance-estimated surface. Attractors are line
-                    // geometry and the cosmic web is a density field, so
-                    // neither has a surface to probe for. This was previously
-                    // pinned to the id of the then-last surface, which silently
-                    // stopped probing every surface added after it.
-                    && isSurfaceType(state.fractalType);
-    if (doProbe) {
-      state.probeAt = nowMs;
-      const cpass = encoder.beginComputePass();
-      cpass.setPipeline(state.pipelines.probe);
-      cpass.setBindGroup(0, state.probe.bindGroup);
-      cpass.dispatchWorkgroups(1);
-      cpass.end();
-      encoder.copyBufferToBuffer(state.probe.buffer, 0, state.probe.staging, 0, 8);
-    }
-
-    const plan = state.temporalPlan;
-    const temporalFrame = plan.mode === 'temporal' && T.history.length === 2;
-    const readIdx = state.historyIndex;   // last frame's resolve
-    const writeIdx = 1 - readIdx;         // this frame's resolve
-    const extent = { width: T.w, height: T.h };
-
-    // Hand-overs between the two averages, done before anything is drawn.
-    if (plan.seedAccum && T.history.length === 2) {
-      // Coming to rest: start the in-place average from the temporal history
-      // instead of from one raw sample.
-      const h = T.history[readIdx];
-      encoder.copyTextureToTexture({ texture: h.scene }, { texture: T.sceneTex }, extent);
-      encoder.copyTextureToTexture({ texture: h.aux }, { texture: T.auxTex }, extent);
-    } else if (plan.seedHistory && temporalFrame) {
-      // Starting to move: the accumulated image is the history to reproject.
-      const h = T.history[readIdx];
-      encoder.copyTextureToTexture({ texture: T.sceneTex }, { texture: h.scene }, extent);
-      encoder.copyTextureToTexture({ texture: T.auxTex }, { texture: h.aux }, extent);
-    }
-
-    // Pass 1: raymarch -> palette-independent material attachments. While
-    // accumulating, blend the new jitter sample into the running average in
-    // place. The first sample clears; subsequent samples load the prior mean.
-    if (drawScene) {
-      const continuing = acc && state.accumSamples > 0;
-      const blendWeight = acc ? 1 / (state.accumSamples + 1) : 1;
-      const loadOp = continuing ? 'load' : 'clear';
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [
-          {
-            view: T.sceneView,
-            clearValue: { r: 0, g: 0, b: 0, a: 0 },
-            loadOp,
-            storeOp: 'store',
-          },
-          {
-            view: T.auxView,
-            clearValue: { r: 0, g: 0, b: 0, a: 0 },
-            loadOp,
-            storeOp: 'store',
-          },
-          {
-            view: T.depthView,
-            clearValue: { r: 0, g: 0, b: 0, a: 0 },
-            loadOp: 'clear',
-            storeOp: 'store',
-          },
-        ],
+    // One render pass: colour attachments, then whatever `draw` records.
+    const pass = (attachments, draw) => {
+      const encoded = encoder.beginRenderPass({
+        colorAttachments: attachments.map(({ view, load = false }) => ({
+          view, loadOp: load ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0],
+        })),
       });
-      pass.setBlendConstant({ r: blendWeight, g: blendWeight, b: blendWeight, a: blendWeight });
-      pass.setPipeline(state.pipelines.raymarch);
-      pass.setBindGroup(0, state.bindGroups.raymarch);
-      pass.draw(3);
-
-      // Attractor line material is weighted-additive. The raymarch draw above
-      // has already averaged the background sample; every segment now adds its
-      // current sample contribution with the same 1/(n+1) weight.
-      if (isAttractorType(state.fractalType) && state.trajBuffer) {
-        pass.setPipeline(state.pipelines.attractor);
-        pass.setBindGroup(0, state.bindGroups.raymarch);
-        pass.setVertexBuffer(0, state.trajBuffer);
-        pass.draw(state.trajCount);
+      draw(encoded);
+      encoded.end();
+    };
+    const fullscreen = (attachments, pipeline, group) => pass(attachments, (p) => {
+      p.setPipeline(pipeline);
+      p.setBindGroup(0, group);
+      p.draw(3);
+    });
+    const copyPair = (from, to) => {
+      for (const part of ['material', 'aux']) {
+        encoder.copyTextureToTexture({ texture: from[part].texture }, { texture: to[part].texture }, [width, height]);
       }
-      pass.end();
-    }
-
-    const fullscreen = (view, pipeline, bindGroup, loadOp = 'clear') => {
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view, loadOp, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-      });
-      pass.setPipeline(pipeline);
-      pass.setBindGroup(0, bindGroup);
-      pass.draw(3);
-      pass.end();
     };
 
-    // Pass 2 (moving frames): temporal resolve. Blend this frame's jittered
-    // sample into the reprojected history, writing the other history pair.
-    if (temporalFrame) {
-      const out = T.history[writeIdx];
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [
-          { view: out.sceneView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } },
-          { view: out.auxView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } },
-        ],
+    // Once the average has converged the raymarch is skipped entirely and the
+    // stored image re-presented, dropping idle GPU load to the post chain alone.
+    const acc = accumulating(nowMs);
+    const drawScene = !(acc && state.accumSamples >= ACCUM_CAP);
+
+    // Clearance probe. Runs BEFORE any render pass: a compute pass between them
+    // forces a tile-memory resolve and reload on the tile-based GPUs phones use.
+    // Throttled too: it is one thread marching the estimator, so the rest of the
+    // GPU waits on it, and its consumers tolerate a stale reading by design.
+    const { probe } = gpu;
+    const doProbe = (state.fly || state.explorer) && shape.probe && !probe.busy
+                    && nowMs - state.probeAt >= PROBE_INTERVAL_MS;
+    if (doProbe) {
+      state.probeAt = nowMs;
+      const compute = encoder.beginComputePass();
+      compute.setPipeline(shape.probe);
+      compute.setBindGroup(0, probe.bindGroup);
+      compute.dispatchWorkgroups(1);
+      compute.end();
+      encoder.copyBufferToBuffer(probe.buffer, 0, probe.staging, 0, 8);
+    }
+
+    const temporalFrame = plan.mode === 'temporal';
+    const read = history[state.historyIndex];        // last frame's resolve
+    const write = history[1 - state.historyIndex];   // this frame's
+
+    // Hand-overs between the two averages, before anything is drawn. Coming to
+    // rest, accumulation starts from the temporal history rather than from one
+    // raw sample; starting to move, the accumulated image becomes the history.
+    if (plan.seedAccum) copyPair(read, scene);
+    else if (plan.seedHistory) copyPair(scene, read);
+
+    // Raymarch -> palette-independent material. While accumulating, each sample
+    // is blended into the running mean in place; the first one clears.
+    if (drawScene) {
+      const load = acc && state.accumSamples > 0;
+      const weight = acc ? 1 / (state.accumSamples + 1) : 1;
+      pass([{ view: scene.material.view, load }, { view: scene.aux.view, load }, depth], (p) => {
+        p.setBlendConstant([weight, weight, weight, weight]);
+        p.setBindGroup(0, gpu.uniformGroup);
+        p.setPipeline(shape.raymarch);
+        p.draw(3);
+        // Attractor segments are weighted-additive over the background sample.
+        if (shape.line) {
+          const { buffer, count } = gpu.trajectoryFor(state.fractalType);
+          p.setPipeline(shape.line);
+          p.setVertexBuffer(0, buffer);
+          p.draw(count);
+        }
       });
-      pass.setPipeline(state.pipelines.temporal);
-      pass.setBindGroup(0, state.bindGroups.temporal[readIdx]);
-      pass.draw(3);
-      pass.end();
     }
 
-    // Where the post chain reads material from: the temporal resolve just
-    // written, or the in-place targets (accumulating, or no temporal filter).
-    const src = temporalFrame ? 1 + writeIdx : 0;
+    // Moving frames: blend this frame's jittered sample into reprojected history.
+    if (temporalFrame) fullscreen([write.material, write.aux], pipelines.temporal, read.temporalGroup);
 
-    // Pass 3: bloom. Resolve + prefilter into the first level, downsample the
-    // rest of the chain...
-    fullscreen(T.bloomView[0], state.pipelines.bloomPrefilter, state.bindGroups.bloomPrefilter[src]);
-    for (let i = 1; i < BLOOM_LEVELS; i++) {
-      fullscreen(T.bloomView[i], state.pipelines.bloomDown, state.bindGroups.bloomLevel[i - 1]);
-    }
-    // ...then add each level back into the one above it, widest first.
+    // Bloom: resolve and prefilter into the first level, downsample the rest of
+    // the chain, then add each level back into the one above, widest first.
+    const source = temporalFrame ? write : scene;
+    fullscreen([bloom[0]], pipelines.bloomPrefilter, source.prefilterGroup);
+    for (let i = 1; i < BLOOM_LEVELS; i++) fullscreen([bloom[i]], pipelines.bloomDown, bloom[i - 1].group);
     for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
-      fullscreen(T.bloomView[i - 1], state.pipelines.bloomUp, state.bindGroups.bloomLevel[i], 'load');
+      fullscreen([{ view: bloom[i - 1].view, load: true }], pipelines.bloomUp, bloom[i].group);
     }
 
-    // Pass 4: composite -> swapchain
-    {
-      const pass = encoder.beginRenderPass({
-        colorAttachments: [{ view: canvasView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
-      });
-      pass.setPipeline(state.pipelines.composite);
-      pass.setBindGroup(0, state.bindGroups.composite[src]);
-      pass.draw(3);
-      pass.end();
-    }
+    fullscreen([{ view: canvasView }], pipelines.composite, source.compositeGroup);
+    gpu.device.queue.submit([encoder.finish()]);
 
-    device.queue.submit([encoder.finish()]);
-
-    if (acc && drawScene) {
-      state.accumSamples += 1;
-    }
-
-    // Carry the temporal state forward.
-    if (temporalFrame) state.historyIndex = writeIdx;
+    if (acc && drawScene) state.accumSamples += 1;
+    if (temporalFrame) state.historyIndex = 1 - state.historyIndex;
     state.temporal = {
       historyValid: temporalFrame && plan.historyValid,
       stillCount: plan.stillCount,
@@ -1379,22 +685,22 @@ export async function initFractalBackground(canvas, options = {}) {
 
     // A view that is motionless but not looping (the static pose shown under
     // reduced motion, or a paused renderer) would otherwise stay one jittered
-    // sample per pixel forever. Keep drawing until the temporal average has
-    // settled; with nothing moving the frames average exactly.
+    // sample per pixel. Keep drawing until the temporal average has settled.
     if (!state.running && temporalFrame && plan.stillCount < STILL_CAP && !state.settleRaf) {
-      state.settleRaf = requestAnimationFrame((t) => {
+      state.settleRaf = requestAnimationFrame((settleMs) => {
         state.settleRaf = 0;
-        if (!state.running && !state.disposed) renderFrame(t, true);
+        if (!state.running) renderFrame(settleMs);
       });
     }
 
-    if (doProbe) issueProbeReadback(state.probe);
+    if (doProbe) issueProbeReadback(probe);
+    return true;
   }
 
   // Read the probe result back; the logic (and why it takes the probe object
   // rather than reading state) is in probe.js.
   function issueProbeReadback(probe) {
-    startProbeReadback(probe, () => probe === state.probe, (dist, hit) => {
+    startProbeReadback(probe, () => probe === state.gpu?.probe, (dist, hit) => {
       state.probeDist = dist;
       state.probeHit = hit;
     }, GPUMapMode.READ);
@@ -1465,23 +771,19 @@ export async function initFractalBackground(canvas, options = {}) {
     // Geometry/parallax remain governed by reduced-motion exactly as before.
     if (!rm && !acc) {
       state.animTime += dt / 1000;
+      if (state.autoOrbit) state.driftTime += dt / 1000;
       state.parallax.x += (state.parallax.tx - state.parallax.x) * 0.05;
       state.parallax.y += (state.parallax.ty - state.parallax.y) * 0.05;
     }
 
-    if (acc) {
-      // A still view: spend the headroom on the picture rather than on frames.
-      considerShowcase();
-      renderFrame(nowMs, false);
-      // Deliberately not sampled by adaptQuality. A converged frame skips the
-      // raymarch entirely, so its post-chain cost is not an interactive FPS
-      // measurement and must not drive the adaptive-resolution controller.
-      state.rafId = requestAnimationFrame(loop);
-      return;
-    }
-
-    renderFrame(nowMs, false);
-    adaptQuality(dt);
+    // A still view: spend the headroom on the picture rather than on frames.
+    if (acc) considerShowcase();
+    const drawn = renderFrame(nowMs);
+    // Accumulating frames are deliberately not sampled: a converged one skips
+    // the raymarch entirely, so its cost says nothing about interactive speed.
+    // Nor is the wait for a shape's pipelines, or the first frame after it.
+    if (drawn && !acc) adaptQuality(dt);
+    if (!drawn) state.lastFrameTime = 0;
     state.rafId = requestAnimationFrame(loop);
   }
 
@@ -1493,7 +795,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // the colour-speed slider for a non-zero animation rate.
     if (!colorCycleNeedsLoop(
       reducedMotion(), state.controls, state.colorCycleExplicit, state.colorCycle)) {
-      renderFrame(performance.now(), true);
+      renderFrame(performance.now());
       return;
     }
     state.running = true;
@@ -1545,7 +847,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // Re-evaluate loop behavior when the user toggles the preference.
     stop();
     updateRunning();
-    if (reducedMotion() && !state.controls) renderFrame(performance.now(), true);
+    if (reducedMotion() && !state.controls) renderFrame(performance.now());
   }
 
   // ---- Navigation: drag to orbit, pinch / wheel to zoom ----
@@ -1681,7 +983,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
   function nudgeRender() {
     // If the loop isn't spinning (e.g. reduced-motion static), draw one frame.
-    if (!state.running) renderFrame(performance.now(), true);
+    if (!state.running) renderFrame(performance.now());
   }
 
   function onPointerDown(e) {
@@ -1864,9 +1166,9 @@ export async function initFractalBackground(canvas, options = {}) {
   }
 
   // ---- Init / re-init ----
-  async function init(isReinit) {
+  async function init() {
     const device = await acquireDevice();
-    state.device = device;
+    state.pendingDevice = device;
     // When this device came up, so a later loss can tell a fresh incident from
     // the continuation of a failing burst.
     state._deviceUpAt = performance.now();
@@ -1895,12 +1197,6 @@ export async function initFractalBackground(canvas, options = {}) {
 
     state.context = canvas.getContext('webgpu');
     state.format = navigator.gpu.getPreferredCanvasFormat();
-    state.context.configure({
-      device,
-      format: state.format,
-      alphaMode: state.transparent ? 'premultiplied' : 'opaque',
-    });
-
     // Pick starting quality tier.
     // Same decision the selector makes, from the same function: init used to
     // have its own copy that only recognised 'auto', so quality:'max' at
@@ -1912,16 +1208,20 @@ export async function initFractalBackground(canvas, options = {}) {
       state.qualityScale = LADDER[plan.rung].scale;
     }
 
-    createStaticResources();
+    const gpu = new GpuResources(device, state.format);
+    await Promise.all([gpu.createSharedPipelines(), gpu.shape(state.fractalType).ready]);
+    // Destroyed, or lost again and superseded, while the shaders compiled.
+    if (state.disposed || state.pendingDevice !== device) { gpu.destroy(); return; }
+    state.gpu = gpu;
+    configureContext();
     resize();
-    if (isAttractorType(state.fractalType)) ensureAttractorTrajectory();
   }
 
   async function reinit() {
     try {
       stop();
-      state.targets = null;
-      await init(true);
+      state.gpu = null;   // everything on it died with the device
+      await init();
       updateRunning();
     } catch (e) {
       opts.onUnsupported('WebGPU re-init failed: ' + e.message);
@@ -1958,27 +1258,23 @@ export async function initFractalBackground(canvas, options = {}) {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
-    try {
-      destroyTargets();
-      state.trajBuffer && state.trajBuffer.destroy();
-      state.probe && state.probe.buffer.destroy();
-      state.probe && state.probe.staging.destroy();
-      state.uniformBuffer && state.uniformBuffer.destroy();
-      state.device && state.device.destroy();
-    } catch (e) {
-      /* ignore */
-    }
+    state.gpu?.destroy();
+    state.gpu = null;
   }
 
-  // Apply the background alpha mode (transparent-over-page vs. opaque viewer).
-  function applyTransparent(v) {
-    state.transparent = !!v;
+  function configureContext() {
     state.context.configure({
-      device: state.device,
+      device: state.gpu.device,
       format: state.format,
+      // Transparent over the page, or an opaque viewer.
       alphaMode: state.transparent ? 'premultiplied' : 'opaque',
     });
-    if (!state.running) renderFrame(performance.now(), true);
+  }
+
+  function applyTransparent(v) {
+    state.transparent = !!v;
+    if (state.gpu) configureContext();
+    if (!state.running) renderFrame(performance.now());
   }
 
   // ---- Fly-through keyboard ------------------------------------------------
@@ -2029,7 +1325,6 @@ export async function initFractalBackground(canvas, options = {}) {
     const interactive = state.fly || state.explorer;
     applyControls(interactive);
     state.accumSamples = 0;
-    state.autoOrbit = !interactive;
   }
 
   // Enable/disable drag/pinch/wheel navigation.
@@ -2136,7 +1431,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
   // ---- Boot ----
   try {
-    await init(false);
+    await init();
   } catch (e) {
     console.warn('[fractal-bg] init failed:', e);
     opts.onUnsupported(e.message || String(e));
@@ -2165,6 +1460,9 @@ export async function initFractalBackground(canvas, options = {}) {
 
   // ---- Public handle ----
   return {
+    // Resolves once the current shape's shaders are compiled. Nothing needs to
+    // wait for it: the last frame stays up and the new shape appears when ready.
+    whenReady() { return state.gpu ? state.gpu.shape(state.fractalType).ready : Promise.resolve(); },
     setFractal(name) {
       if (name in FRACTAL_IDS) {
         const prevR = CAM_RADIUS[state.fractalType] ?? 2.55;
@@ -2191,9 +1489,9 @@ export async function initFractalBackground(canvas, options = {}) {
         state.shapeParamValues = defaultsFor(name);
         state.shapeParamsPacked = packParams(name, state.shapeParamValues);
         if (state.fly) placeFlyCamera(false);
-        // The attractor family needs its trajectory buffer built before use.
-        if (isAttractorType(state.fractalType)) ensureAttractorTrajectory();
-        if (!state.running) renderFrame(performance.now(), true);
+        // The old shape's image is no history for the new one.
+        state.temporal.historyValid = false;
+        if (!state.running) renderFrame(performance.now());
       }
     },
     /**
@@ -2207,7 +1505,7 @@ export async function initFractalBackground(canvas, options = {}) {
       for (const k of ['exposure', 'contrast', 'saturation', 'hue']) {
         if (next && next[k] !== undefined) im[k] = Number(next[k]) || 0;
       }
-      if (!state.running) renderFrame(performance.now(), true);
+      if (!state.running) renderFrame(performance.now());
     },
     /**
      * Palette-coordinate shift rate per second. 0 stops it. The phase is
@@ -2227,7 +1525,7 @@ export async function initFractalBackground(canvas, options = {}) {
         stop();
         updateRunning();
       } else if (!state.running) {
-        renderFrame(performance.now(), true);
+        renderFrame(performance.now());
       }
     },
     setPalette(name) {
@@ -2235,7 +1533,7 @@ export async function initFractalBackground(canvas, options = {}) {
       state.paletteRamp = null;
       // Material accumulation is palette-independent: recolour the converged
       // frame immediately rather than throwing away 96 geometry samples.
-      if (!state.running) renderFrame(performance.now(), true);
+      if (!state.running) renderFrame(performance.now());
     },
     // ---- Shape parameters ------------------------------------------------
     // Changing one changes the geometry, so it must clear the progressive
@@ -2266,8 +1564,8 @@ export async function initFractalBackground(canvas, options = {}) {
       state.showcaseRung = -1;
       const plan = planMode(mode, pickAutoRung());
       state.gov = plan.gov;
-      applyRung(plan.rung);
-      resize();
+      // The DPR cap depends on the mode, so refit even when the rung is unchanged.
+      if (!applyRung(plan.rung)) resize();
     },
     setTransparent(v) { applyTransparent(v); },
     // Enable drag/pinch/wheel navigation without the full explorer preset.

@@ -1,19 +1,23 @@
-// material.wgsl.js — palette-independent raymarch output.
+// material.wgsl.js — the raymarch pass, one shader per shape.
 //
-// The expensive distance-field pass must be able to converge once and stay
-// converged while the palette moves. The original raymarch shader bakes RGB
-// into its HDR output, which makes any later colour cycle a transform of the
-// finished pixel rather than a re-indexing of the selected palette.
+// raymarchWGSL(id) assembles a module holding the selected shape's estimator and
+// nothing that belongs to any other. Selecting the estimator in WGSL instead (a
+// switch over every shape) made every pixel of every shape carry all of them:
+// 30-90x longer to start and 20-90x slower per frame, measured on a software GPU
+// (docs/RENDERING_ENGINE.md, section 4.2). Unused library functions are dropped by the WGSL compiler, so the module
+// is small wherever it matters.
 //
-// Reuse every estimator, camera helper, normal/shadow/AO routine and constant
-// from the main shader, then add one fragment entry point that stores material
-// coordinates and scalar lighting weights instead of palette RGB. The post
-// chain can then evaluate the current palette at any phase without re-marching.
+// The pass is palette-independent: it stores palette coordinates and scalar
+// lighting weights, not RGB, so the post chain can evaluate the current palette
+// at any phase over a converged image without re-marching.
 
+import { UNIFORMS_WGSL } from '../uniforms.js';
+import { FULLSCREEN_WGSL, CAMERA_WGSL } from './common.wgsl.js';
 import { FRACTAL_WGSL } from './fractal.wgsl.js';
+import { SHAPES } from '../shapes.js';
 
-export const MATERIAL_WGSL = FRACTAL_WGSL + /* wgsl */ `
-
+const HEADER_WGSL = /* wgsl */ `
+${UNIFORMS_WGSL}${FULLSCREEN_WGSL}${CAMERA_WGSL}
 struct MaterialOut {
   // x = palette coordinate * base weight
   // y = base palette weight
@@ -31,24 +35,32 @@ struct MaterialOut {
   @location(2) depth : vec4<f32>,
 };
 
-// Hit epsilon per unit distance for one march.
-//
-// The fixed epsilon is several times finer than a pixel at ordinary sizes.
-// That is right for a still view, where up to 96 jittered samples integrate
-// the sub-pixel detail it finds. On a moving frame there is one sample, and
-// detail smaller than the pixel it lands in can only show up as speckle that
-// crawls as the view turns. So a moving frame stops at the pixel's own
-// footprint instead: the cone a pixel subtends, u.temporal.x pixels in radius.
-// It is never finer than the fixed epsilon, so supersampled rungs are
-// unaffected, and JS writes 0 while accumulating, which restores the fixed
-// epsilon exactly.
-fn hitEpsilon() -> f32 {
-  let epsScale = mix(2.5, 1.0, clamp(u.qualityScale, 0.0, 1.0));
-  let fixedEps = BASE_EPS * epsScale;
-  let pixelAngle = 2.0 * tan(u.fov * 0.5) / max(u.resolution.y, 1.0);
-  return max(fixedEps, pixelAngle * u.temporal.x);
+// Each kind of shape supplies traceRay(); everything else is common.
+@fragment
+fn fs_material(in : VSOut) -> MaterialOut {
+  // Subpixel offset: still views and temporally filtered frames each walk a
+  // low-discrepancy sequence, and averaging the frames antialiases the image.
+  let uv = in.uv + u.jitter / max(u.resolution, vec2<f32>(1.0));
+  return traceRay(u.camPos, cameraRay(uv));
 }
+`;
 
+// ---- Line attractors ---------------------------------------------------------
+// The lines are rasterised over this pass, which contributes a background sample.
+// They have no depth of their own and sit around the camera target, so every
+// pixel reprojects as if it lay on the plane through the target facing the camera.
+export const LINE_WGSL = /* wgsl */ `
+fn traceRay(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
+  let toTarget = u.camTarget - ro;
+  var out : MaterialOut;
+  out.aux.w = 1.0;
+  out.depth.x = length(toTarget) / max(dot(rd, normalize(toTarget)), 0.2);
+  return out;
+}
+`;
+
+// ---- Volumes -------------------------------------------------------------------
+export const VOLUME_WGSL = /* wgsl */ `
 // ---------------------------------------------------------------------------
 // Cosmic Web — a bounded volumetric multifractal density field.
 //
@@ -206,7 +218,7 @@ fn cosmicWebSampleAt(p : vec3<f32>, tm : f32) -> CosmicWebSample {
   return s;
 }
 
-fn cosmicWebMaterial(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
+fn traceRay(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
   var out : MaterialOut;
   out.material = vec4<f32>(0.0);
   out.aux = vec4<f32>(0.0);
@@ -232,7 +244,7 @@ fn cosmicWebMaterial(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
     return out;
   }
 
-  var stepCount = i32(u.detail.x * 0.30);
+  var stepCount = i32(u.marchSteps * 0.30);
   stepCount = max(28, min(stepCount, 88));
   let dt = (t1 - t0) / f32(stepCount);
   let tm = select(u.time, 0.0, u.reducedMotion > 0.5);
@@ -278,48 +290,130 @@ fn cosmicWebMaterial(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
   }
   return out;
 }
+`;
 
+// ---- Distance-estimated surfaces -------------------------------------------------
+// Needs mapDE() and surfaceSeam(), which raymarchWGSL() generates.
+export const SURFACE_WGSL = /* wgsl */ `
+fn mapDist(pos : vec3<f32>) -> f32 {
+  return mapDE(pos).dist;
+}
 
-@fragment
-fn fs_material(in : VSOut) -> MaterialOut {
-  // Match fs_main's subpixel walk exactly: the values accumulated here must
-  // represent the same rays the old RGB accumulation represented.
-  let uv = in.uv + u.jitter / max(u.resolution, vec2<f32>(1.0));
+// ---- Camera clearance probe ------------------------------------------------
+//
+// One float per frame: how far the camera is from the nearest surface. The CPU
+// reads it back to scale fly-through speed, so travel covers a constant
+// fraction of the available space rather than a constant number of world units.
+//
+// It has to happen here because the distance estimators only exist on the GPU.
+// The value is a frame or two stale by the time JavaScript sees it, which is
+// irrelevant for a speed control.
+//
+// Declared as a separate entry point rather than folded into the fragment
+// shader. Bindings are validated per entry point, so the raymarch pipeline's
+// layout stays as it was -- it never reaches this storage buffer.
+@group(0) @binding(1) var<storage, read_write> probe : array<f32>;
 
-  let ro = u.camPos;
-  let ta = u.camTarget;
-  let rd = cameraRay(vec2<f32>(uv.x, 1.0 - uv.y), ro, ta, u.fov);
+@compute @workgroup_size(1)
+fn cs_probe() {
+  // [0] clearance at the camera, scaling fly travel.
+  let d0 = mapDE(u.camPos).dist;
+  probe[0] = d0;
 
+  // [1] distance to the first surface straight ahead, or -1 for a miss. The
+  // orbit camera re-pins its pivot onto this point when zooming, so that zoom
+  // dollies towards the surface being inspected rather than towards the
+  // model's centroid -- which is what drives the eye through the surface and
+  // into the interior.
+  //
+  // Bail when the camera is already at or inside a surface: retargeting from
+  // there would pin the pivot to the wall the camera is buried in.
+  var hit = -1.0;
+  let toTarget = u.camTarget - u.camPos;
+  if (d0 > 1e-4 && length(toTarget) > 1e-9) {
+    let fwd = normalize(toTarget);
+    // Kept short deliberately: this is one thread, so every step here stalls
+    // the whole GPU. The models all live well inside the far bound, and a miss
+    // simply means no re-pin this tick -- the next probe tries again.
+    var t = 1e-3;
+    for (var i = 0; i < 96; i = i + 1) {
+      let d = mapDE(u.camPos + fwd * t).dist;
+      if (d < 1e-3 * t) { hit = t; break; }      // relative eps, as the marcher uses
+      t = t + max(d * 0.8, 1e-5);                // no zero-step stall
+      if (t > 60.0) { break; }
+    }
+  }
+  probe[1] = hit;
+}
+
+// Tetrahedron (4-sample forward-difference) normal.
+fn calcNormal(p : vec3<f32>, eps : f32) -> vec3<f32> {
+  let k = vec2<f32>(1.0, -1.0);
+  return normalize(
+    k.xyy * mapDist(p + k.xyy * eps) +
+    k.yyx * mapDist(p + k.yyx * eps) +
+    k.yxy * mapDist(p + k.yxy * eps) +
+    k.xxx * mapDist(p + k.xxx * eps)
+  );
+}
+
+// Soft penumbra shadow via min-ratio along the shadow ray.
+fn softShadow(ro : vec3<f32>, rd : vec3<f32>, kSoft : f32) -> f32 {
+  var res = 1.0;
+  var t = 0.02;
+  const SH_STEPS : i32 = 40;
+  for (var i = 0; i < SH_STEPS; i = i + 1) {
+    let h = mapDist(ro + rd * t);
+    if (h < 0.0005) { return 0.0; }
+    res = min(res, kSoft * h / t);
+    t = t + clamp(h, 0.01, 0.25);
+    if (t > 12.0) { break; }
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+// Cheap AO by sampling the DE along the normal.
+fn calcAO(p : vec3<f32>, n : vec3<f32>) -> f32 {
+  var occ = 0.0;
+  var sca = 1.0;
+  const AO_STEPS : i32 = 5;
+  for (var i = 0; i < AO_STEPS; i = i + 1) {
+    let hr = 0.01 + 0.14 * f32(i) / 4.0;
+    let d = mapDist(p + n * hr);
+    occ = occ + (hr - d) * sca;
+    sca = sca * 0.7;
+  }
+  return clamp(1.0 - 2.5 * occ, 0.0, 1.0);
+}
+
+// Hit epsilon per unit distance for one march.
+//
+// The fixed epsilon is several times finer than a pixel at ordinary sizes.
+// That is right for a still view, where up to 96 jittered samples integrate
+// the sub-pixel detail it finds. On a moving frame there is one sample, and
+// detail smaller than the pixel it lands in can only show up as speckle that
+// crawls as the view turns. So a moving frame stops at the pixel's own
+// footprint instead: the cone a pixel subtends, u.coneRadius pixels in radius.
+// It is never finer than the fixed epsilon, so supersampled rungs are
+// unaffected, and JS writes 0 while accumulating, which restores the fixed
+// epsilon exactly.
+fn hitEpsilon() -> f32 {
+  let epsScale = mix(2.5, 1.0, clamp(u.qualityScale, 0.0, 1.0));
+  let fixedEps = BASE_EPS * epsScale;
+  let pixelAngle = 2.0 * tan(u.fov * 0.5) / max(u.resolution.y, 1.0);
+  return max(fixedEps, pixelAngle * u.coneRadius);
+}
+
+fn traceRay(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
   var out : MaterialOut;
-  out.material = vec4<f32>(0.0);
-  out.aux = vec4<f32>(0.0);
-  out.depth = vec4<f32>(0.0);
-
-  // Attractors are rasterized as line geometry after this draw. The raymarch
-  // contributes one full background/miss sample; the post chain decides whether
-  // that sample is opaque or transparent from the live bgMode.
-  if (isVolumeShape(u.fractalType)) {
-    return cosmicWebMaterial(ro, rd);
-  }
-
-  if (isLineShape(u.fractalType)) {
-    out.aux.w = 1.0;
-    // The lines are drawn over this and have no depth of their own. They sit
-    // around the camera target, so reproject every pixel as if it lay on the
-    // plane through the target that faces the camera.
-    let fwd = normalize(ta - ro);
-    out.depth.x = length(ta - ro) / max(dot(rd, fwd), 0.2);
-    return out;
-  }
-
   let hitEps = hitEpsilon();
 
-  var ro2 = ro;
+  var origin = ro;
   if (u.flyMode > 0.5) {
     for (var g = 0; g < 12; g = g + 1) {
-      let dd = mapDE(ro2).dist;
+      let dd = mapDE(origin).dist;
       if (dd > 0.0) { break; }
-      ro2 = ro2 + rd * max(-dd * 1.05, 0.01);
+      origin = origin + rd * max(-dd * 1.05, 0.01);
     }
   }
 
@@ -333,12 +427,12 @@ fn fs_material(in : VSOut) -> MaterialOut {
   var nearRatio = 1e9;
 
   // MAX_STEPS is only the compile-time ceiling. The live ceiling is the quality
-  // rung's, in u.detail.x -- without this break every rung marched to 320 and
+  // rung's, in u.marchSteps -- without this break every rung marched to 320 and
   // the ladder's step column bought nothing.
-  let maxSteps = i32(u.detail.x);
+  let maxSteps = i32(u.marchSteps);
   for (var i = 0; i < MAX_STEPS; i = i + 1) {
     if (i >= maxSteps) { break; }
-    let pos = ro2 + rd * t;
+    let pos = origin + rd * t;
     let de = mapDE(pos);
     let d = de.dist;
 
@@ -369,7 +463,7 @@ fn fs_material(in : VSOut) -> MaterialOut {
   var missWeight = 0.0;
 
   if (hit) {
-    let pos = ro2 + rd * t;
+    let pos = origin + rd * t;
     let n = calcNormal(pos, hitEps * t * 2.0);
 
     let keyDir = normalize(vec3<f32>(0.6, 0.7, -0.35));
@@ -381,7 +475,7 @@ fn fs_material(in : VSOut) -> MaterialOut {
     // they are extra marches per pixel, and a branch really does skip them.
     var sh = 1.0;
     var ao = 1.0;
-    if (u.detail.z > 0.5) {
+    if (u.fullShading > 0.5) {
       // Lift the shadow ray off the surface by at least the hit tolerance. A
       // moving frame stops rays up to a pixel footprint short of the surface
       // (hitEpsilon), and a fixed 0.002 offset could then start the shadow ray
@@ -403,12 +497,11 @@ fn fs_material(in : VSOut) -> MaterialOut {
     let spec = pow(max(dot(n, h), 0.0), 32.0) * sh;
     specWeight = spec * 0.4;
 
-    if (u.fractalType > 6.5 && u.fractalType < 7.5) {
-      let sm = surfacePackSeam(pos);
-      seamIndex = sm.y * 2.1 + 0.35;
-      seamWeight = sm.x * 1.1;
-      glow = glow + sm.x * 3.5;
-    }
+    // Seams, where the shape defines them (zero otherwise, and folded away).
+    let sm = surfaceSeam(pos);
+    seamIndex = sm.y * 2.1 + 0.35;
+    seamWeight = sm.x * 1.1;
+    glow = glow + sm.x * 3.5;
 
     // Apply fog to the scalar contributions now. This keeps the later palette
     // lookup linear: resolve can reconstruct exactly the old static shading as
@@ -425,8 +518,7 @@ fn fs_material(in : VSOut) -> MaterialOut {
     missWeight = 1.0;
   }
 
-  // fs_main discarded near-miss glow when no surface was actually hit. Keep
-  // that static-image contract while moving the hit material into post.
+  // Near-miss glow is dropped when no surface was hit.
   let glowOut = select(0.0, clamp(glow * u.glowStrength * 0.02, 0.0, 8.0), hit);
 
   // Store weighted indices rather than bare indices. Miss samples then carry no
@@ -438,3 +530,16 @@ fn fs_material(in : VSOut) -> MaterialOut {
   return out;
 }
 `;
+
+// The complete shader for one shape. Surface modules also hold cs_probe, the
+// camera clearance probe, so it always measures the geometry that is drawn.
+export function raymarchWGSL(id) {
+  const shape = SHAPES[id];
+  if (!shape) throw new Error(`raymarchWGSL: no shape with id ${id}`);
+  if (shape.kind === 'line') return HEADER_WGSL + LINE_WGSL;
+  if (shape.kind === 'volume') return HEADER_WGSL + VOLUME_WGSL;
+  return `${HEADER_WGSL}${FRACTAL_WGSL}
+fn mapDE(pos : vec3<f32>) -> DEResult { return ${shape.de}; }
+fn surfaceSeam(pos : vec3<f32>) -> vec2<f32> { return ${shape.seam ?? 'vec2<f32>(0.0)'}; }
+${SURFACE_WGSL}`;
+}

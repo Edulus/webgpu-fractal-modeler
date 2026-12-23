@@ -15,94 +15,23 @@
 // The narrow levels keep the glow tight around bright detail; the wide ones
 // give it a long soft falloff. A single blur at one size can only do one.
 
-// Bloom chain length. fractal-bg.js allocates one target per level.
-import { shapeKindWGSL } from '../shapes.js';
+import { UNIFORMS_WGSL } from '../uniforms.js';
+import { FULLSCREEN_WGSL, CAMERA_WGSL, BICUBIC_WGSL } from './common.wgsl.js';
+import { KINDS } from '../shapes.js';
 
+// Bloom chain length. gpu.js allocates one target per level.
 export const BLOOM_LEVELS = 5;
 
 export const COMPOSITE_WGSL = /* wgsl */ `
-// Must match the layout used by the raymarch pass (same uniform buffer).
-struct Uniforms {
-  resolution : vec2<f32>,
-  time       : f32,
-  dpr        : f32,
-  camPos     : vec3<f32>,
-  fov        : f32,
-  camTarget  : vec3<f32>,
-  fractalType: f32,
-  power      : f32,
-  mbScale    : f32,
-  mbMinRadius: f32,
-  mbFixedRad : f32,
-  paletteA   : vec4<f32>,
-  paletteB   : vec4<f32>,
-  paletteC   : vec4<f32>,
-  paletteD   : vec4<f32>,
-  glowStrength : f32,
-  fogDensity   : f32,
-  shadowSoftness: f32,
-  aoStrength   : f32,
-  qualityScale : f32,
-  bgMode       : f32,
-  reducedMotion: f32,
-  _pad         : f32,
-  viewProj     : mat4x4<f32>,
-  jitter       : vec2<f32>,
-  accumWeight  : f32,
-  edgeAAGain   : f32,
-  paletteMode  : f32,
-  rampCount    : f32,
-  colorCycle   : f32,
-  colorPhase   : f32,
-  ramp         : array<vec4<f32>, 8>,
-  // (exposure, contrast, saturation, hue turns). Hue is deliberately a
-  // separate image adjustment; palette cycling is handled before bloom.
-  imageAdjust  : vec4<f32>,
-  detail       : vec4<f32>,
-  // Per-shape parameters. Unused by the post chain, declared only so the
-  // fields after them land on the right offsets.
-  shapeParams  : array<vec4<f32>, 2>,
-  // Temporal reprojection of moving frames (see temporal.wgsl.js). The camera
-  // of the previous frame, how much of its result to keep, and its Shape
-  // Explorer yaw (the value detail.w held then).
-  prevCamPos   : vec3<f32>,
-  historyWeight: f32,
-  prevCamTarget: vec3<f32>,
-  prevYaw      : f32,
-  // (hit-cone radius in render pixels or 0 for the fixed epsilon, output
-  //  sharpening strength, spare, spare)
-  temporal     : vec4<f32>,
-};
-
-@group(0) @binding(0) var<uniform> u : Uniforms;
-@group(0) @binding(1) var samp : sampler;
+${UNIFORMS_WGSL}@group(0) @binding(1) var samp : sampler;
 @group(0) @binding(2) var srcTex : texture_2d<f32>;   // encoded material, or blur source
 @group(0) @binding(3) var auxTex : texture_2d<f32>;   // encoded auxiliary material
 @group(0) @binding(4) var bloomTex : texture_2d<f32>; // composite only
-${shapeKindWGSL()}
 
 const PI : f32 = 3.14159265359;
 const TAU : f32 = 6.28318530718;
 
-struct VSOut {
-  @builtin(position) pos : vec4<f32>,
-  @location(0) uv : vec2<f32>,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) vid : u32) -> VSOut {
-  var p = array<vec2<f32>, 3>(
-    vec2<f32>(-1.0, -1.0),
-    vec2<f32>( 3.0, -1.0),
-    vec2<f32>(-1.0,  3.0),
-  );
-  var out : VSOut;
-  let xy = p[vid];
-  out.pos = vec4<f32>(xy, 0.0, 1.0);
-  out.uv = vec2<f32>(xy.x * 0.5 + 0.5, 1.0 - (xy.y * 0.5 + 0.5));
-  return out;
-}
-
+${FULLSCREEN_WGSL}${CAMERA_WGSL}${BICUBIC_WGSL}
 fn luma(c : vec3<f32>) -> f32 {
   return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
@@ -123,22 +52,11 @@ fn palette(t : f32) -> vec3<f32> {
          cos(2.0 * PI * (u.paletteC.rgb * t + u.paletteD.rgb));
 }
 
-fn cameraRay(uv : vec2<f32>, ro : vec3<f32>, ta : vec3<f32>, fov : f32) -> vec3<f32> {
-  let aspect = u.resolution.x / max(u.resolution.y, 1.0);
-  var p = uv * 2.0 - 1.0;
-  p.x = p.x * aspect;
-  let fwd = normalize(ta - ro);
-  let right = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), fwd));
-  let up = cross(fwd, right);
-  let focal = 1.0 / tan(fov * 0.5);
-  return normalize(p.x * right + p.y * up + focal * fwd);
-}
-
 fn backgroundColor(uv : vec2<f32>) -> vec3<f32> {
   // The accumulated material is jittered; reconstructing the background from
   // the pixel centre instead of storing a third coordinate changes only a
   // subpixel-scale gradient and saves a full channel per sample.
-  let rd = cameraRay(vec2<f32>(uv.x, 1.0 - uv.y), u.camPos, u.camTarget, u.fov);
+  let rd = cameraRay(uv);
   let t = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
   let lo = u.paletteA.rgb * 0.008;
   let hi = u.paletteA.rgb * 0.022 + vec3<f32>(0.002, 0.003, 0.006);
@@ -190,37 +108,10 @@ fn resolveScene(uv : vec2<f32>) -> vec4<f32> {
 // the sharpen neighbourhood and the bloom prefilter stay bilinear: nine taps
 // per material texture is affordable once per pixel, not ten times.
 
-fn catmullRomWeights(f : vec2<f32>) -> array<vec2<f32>, 4> {
-  return array<vec2<f32>, 4>(
-    f * (-0.5 + f * (1.0 - 0.5 * f)),
-    1.0 + f * f * (-2.5 + 1.5 * f),
-    f * (0.5 + f * (2.0 - 1.5 * f)),
-    f * f * (-0.5 + 0.5 * f),
-  );
-}
-
-fn sampleCatmullRom(tex : texture_2d<f32>, uv : vec2<f32>, dims : vec2<f32>) -> vec4<f32> {
-  let samplePos = uv * dims;
-  let texPos1 = floor(samplePos - 0.5) + 0.5;
-  let w = catmullRomWeights(samplePos - texPos1);
-  let w12 = w[1] + w[2];
-  let tp0 = (texPos1 - 1.0) / dims;
-  let tp3 = (texPos1 + 2.0) / dims;
-  let tp12 = (texPos1 + w[2] / w12) / dims;
-
-  var r = vec4<f32>(0.0);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp0.y), 0.0) * (w[0].x * w[0].y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp0.y), 0.0) * (w12.x * w[0].y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp0.y), 0.0) * (w[3].x * w[0].y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp12.y), 0.0) * (w[0].x * w12.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp12.y), 0.0) * (w12.x * w12.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp12.y), 0.0) * (w[3].x * w12.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp3.y), 0.0) * (w[0].x * w[3].y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp3.y), 0.0) * (w12.x * w[3].y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp3.y), 0.0) * (w[3].x * w[3].y);
-
-  // Anti-ringing: stay within the four texels this point lies between.
-  let base = vec2<i32>(floor(samplePos - 0.5));
+// Bicubic, kept within the four texels the point lies between.
+fn sampleUpscaled(tex : texture_2d<f32>, uv : vec2<f32>, dims : vec2<f32>) -> vec4<f32> {
+  let r = sampleCatmullRom(tex, uv, dims);
+  let base = vec2<i32>(floor(uv * dims - 0.5));
   let maxP = vec2<i32>(dims) - vec2<i32>(1);
   let t00 = textureLoad(tex, clamp(base, vec2<i32>(0), maxP), 0);
   let t10 = textureLoad(tex, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), maxP), 0);
@@ -237,8 +128,8 @@ fn resolveSceneUpscaled(uv : vec2<f32>) -> vec4<f32> {
     return resolveScene(uv);
   }
   let dims = max(vec2<f32>(textureDimensions(srcTex, 0)), vec2<f32>(1.0));
-  return resolveMaterial(sampleCatmullRom(srcTex, uv, dims),
-                         sampleCatmullRom(auxTex, uv, dims), uv);
+  return resolveMaterial(sampleUpscaled(srcTex, uv, dims),
+                         sampleUpscaled(auxTex, uv, dims), uv);
 }
 
 // Material -> HDR colour, from already-sampled material and aux values.
@@ -251,7 +142,7 @@ fn resolveMaterial(m : vec4<f32>, a : vec4<f32>, uv : vec2<f32>) -> vec4<f32> {
   let missBg = select(0.0, a.w, u.bgMode >= 0.5);
   var color = bg * (a.x + missBg);
 
-  if (isLineShape(u.fractalType)) {
+  if (u.shapeKind == ${KINDS.line}.0) {
     // Cosine presets use the unwrapped linear mean in material.xy. Imported
     // ramps are period-1 by construction, so use the circular mean in aux.xyz
     // to keep samples on either side of the 1->0 seam adjacent.
@@ -312,7 +203,7 @@ fn surfaceCoverage(uv : vec2<f32>) -> f32 {
 
 fn resolveSceneEdgeAA(uv : vec2<f32>) -> vec4<f32> {
   let base = resolveSceneUpscaled(uv);
-  let surfaceType = isSurfaceShape(u.fractalType);
+  let surfaceType = u.shapeKind == ${KINDS.surface}.0;
   let aaStrength = clamp((1.0 - u.qualityScale) * 2.0, 0.0, 1.0);
   // Once the average has more than one sample in it the silhouette is already
   // antialiased properly, by up to 96 jittered samples of the real surface.
@@ -492,7 +383,7 @@ fn fs_composite(in : VSOut) -> @location(0) vec4<f32> {
   // clamps to their range so it can never ring. JS writes a strength of zero
   // for accumulated frames, which are genuinely resolved and are left exactly
   // as they were.
-  let sharpen = u.temporal.y;
+  let sharpen = u.sharpen;
   if (sharpen > 0.001) {
     let dims = max(vec2<f32>(textureDimensions(srcTex, 0)), vec2<f32>(1.0));
     let texel = 1.0 / dims;

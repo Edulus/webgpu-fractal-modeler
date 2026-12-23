@@ -111,19 +111,21 @@ console.log('\nBack-to-back probes on one buffer');
 
 console.log('\nRenderer wiring');
 const bg = fs.readFileSync('src/fractal-bg.js', 'utf8');
-const createTargets = bg.slice(bg.indexOf('  function createTargets('), bg.indexOf('  // ---- Strange attractors'));
-ok(createTargets.length > 500, 'located createTargets()');
-ok(!/clearance-probe|probeStaging|probe\.staging|createBuffer/.test(createTargets.replace(/\/\/.*$/gm, '')),
-   'createTargets() allocates no probe buffers: it runs on every resize and rung change');
-ok(/function createStaticResources\(\)[\s\S]*?label: 'clearance-probe-staging'/.test(bg),
-   'the probe buffers are created once per device, in createStaticResources()');
-ok(/label: 'clearance-probe-storage'/.test(bg) && /label: 'clearance-probe-staging'/.test(bg),
+const gpu = fs.readFileSync('src/gpu.js', 'utf8');
+const between = (a, b) => gpu.slice(gpu.indexOf(a), gpu.indexOf(b, gpu.indexOf(a)));
+const resize = between('  resize(width', '  destroyTargets()');
+ok(resize.length > 500, 'located GpuResources.resize()');
+ok(!/probe|createBuffer/.test(resize.replace(/\/\/.*$/gm, '')),
+   'it allocates no probe buffers: it runs on every resize and rung change');
+ok(/#createProbe\(\);/.test(between('  constructor(', '  #createLayouts()')) && gpu.split('this.#createProbe()').length === 2,
+   'the probe buffers are created once per device, in the constructor');
+ok(/label: 'clearance-probe-storage'/.test(gpu) && /label: 'clearance-probe-staging'/.test(gpu),
    'both are labelled, so a validation error names the buffer');
-ok(/startProbeReadback\(probe, \(\) => probe === state\.probe/.test(bg),
+ok(/startProbeReadback\(probe, \(\) => probe === state\.gpu\?\.probe/.test(bg),
    'the readback is handed its own probe and checks it is still current');
 ok(!/state\.probeBusy|state\.probeStaging|state\.probeBuffer/.test(bg),
    'no state-level probe fields remain for a late callback to reach');
-ok(/state\.probe && !state\.probe\.busy && probeDue/.test(bg), 'the probe gate reads the live probe object');
+ok(/const \{ probe \} = gpu;[\s\S]*?shape\.probe && !probe\.busy/.test(bg), 'the probe gate reads the live probe object');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

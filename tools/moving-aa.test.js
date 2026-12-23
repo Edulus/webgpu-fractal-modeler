@@ -223,7 +223,7 @@ ok(/aaStrength <= 0\.001 \|\| gain <= 0\.001/.test(shader),
   'a multi-sample average is returned unfiltered');
 ok(/const settled = accNow && state\.accumSamples > 0;/.test(bg),
   'settling requires both accumulation and a sample already integrated');
-ok(/d\[U\.edgeAAGain\] = settled \? 0\.0 : state\.edgeAA;/.test(bg),
+ok(/d\[U\.edgeAAGain\] = settled \|\| reprojecting \? 0 : state\.edgeAA;/.test(bg),
   'a settled frame is sent a gain of zero, which is the same off switch');
 // The switch exists so the change can be judged by comparison rather than by
 // impression, which is the only instrument available from outside a browser.
@@ -231,16 +231,8 @@ ok(/edgeAA: Number\.isFinite\(opts\.edgeAA\) \? Math\.max\(0, opts\.edgeAA\) : 1
   'edgeAA is a gain, defaulting to 1 and never negative');
 ok(/get\('edgeaa'\)/.test(index) && /Number\.isFinite\(n\) \? Math\.max\(0, n\) : 1/.test(index),
   'the page exposes it as ?edgeaa=<gain>, falling back to the default');
-// Neither half of that condition is sufficient alone, and the reasons differ:
-// a converged frame writes accumWeight 1 exactly as a moving frame does, and
-// accumSamples is left stale by paths that stop accumulation without clearing
-// it (a held key). Assert the slot too -- it reuses the old _pad2 and a moved
-// index would silently write into colour state.
-ok(/edgeAAGain: 59\b/.test(bg), 'edgeAAGain occupies the former _pad2 slot');
-ok(!bg.includes('_pad2') && !shader.includes('_pad2'),
-  'the pad it replaced is renamed in both the map and the shader struct');
-ok(/accumWeight  : f32,\s*\n\s*edgeAAGain   : f32,/.test(shader),
-  'the shader struct keeps edgeAAGain directly after accumWeight');
+// Neither half of that condition is sufficient alone: accumSamples is left stale
+// by paths that stop accumulation without clearing it (a held key).
 
 {
   const low = lowResEdge(12, 0.65, 0.15);

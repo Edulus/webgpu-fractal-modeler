@@ -11,7 +11,11 @@ import {
 } from '../src/temporal.js';
 import { TEMPORAL_WGSL } from '../src/shaders/temporal.wgsl.js';
 import { COMPOSITE_WGSL, BLOOM_LEVELS } from '../src/shaders/composite.wgsl.js';
-import { MATERIAL_WGSL } from '../src/shaders/material.wgsl.js';
+import { raymarchWGSL } from '../src/shaders/material.wgsl.js';
+import { CAMERA_WGSL } from '../src/shaders/common.wgsl.js';
+import { U, UNIFORM_FLOATS, UNIFORM_BYTES, UNIFORMS_WGSL, GEOMETRY_SLOTS } from '../src/uniforms.js';
+
+const MATERIAL_WGSL = raymarchWGSL(0);
 import { ATTRACTOR_WGSL } from '../src/shaders/attractor.wgsl.js';
 
 let passed = 0;
@@ -118,22 +122,31 @@ ok(!p.seedHistory, 'and valid history is never overwritten');
 
 console.log('\nLayout agreement (renderer <-> shaders)');
 const bg = fs.readFileSync('src/fractal-bg.js', 'utf8');
-const base = fs.readFileSync('src/shaders/fractal-base.wgsl.js', 'utf8');
-const slot = (name) => Number(bg.match(new RegExp(`\\b${name}: (\\d+),`))[1]);
-const fieldTail = `prevCamPos   : vec3<f32>,\n  historyWeight: f32,\n  prevCamTarget: vec3<f32>,\n  prevYaw      : f32,`;
-for (const [name, src] of [['base', base], ['composite', COMPOSITE_WGSL], ['temporal', TEMPORAL_WGSL]]) {
-  ok(src.includes(fieldTail) && /temporal     : vec4<f32>,/.test(src),
-     `${name} shader declares the temporal uniform fields in the same order`);
+const gpu = fs.readFileSync('src/gpu.js', 'utf8');
+for (const [name, src] of [['material', MATERIAL_WGSL], ['composite', COMPOSITE_WGSL], ['temporal', TEMPORAL_WGSL], ['attractor', ATTRACTOR_WGSL]]) {
+  ok(src.includes(UNIFORMS_WGSL) && src.split('struct Uniforms').length === 2, `${name} shader uses the one generated struct`);
 }
-ok(slot('prevCamPos') === 112 && slot('historyWeight') === 115 && slot('prevCamTarget') === 116
-   && slot('prevYaw') === 119 && slot('temporal') === 120,
-   'slots match the std140 offsets: vec3 on 16 bytes with a scalar in its pad');
-ok(/UNIFORM_FLOATS = 124;/.test(bg) && 124 * 4 === 496, 'the buffer is 496 bytes');
-ok(/shapeParams: 104,/.test(bg) && /prevCamPos: 112,/.test(bg), 'new fields follow shapeParams without moving it');
-ok(TEMPORAL_WGSL.includes('struct Uniforms {'), 'temporal shader has the shared Uniforms struct');
-ok(TEMPORAL_WGSL.split('struct Uniforms').length === 2, 'and only one copy of it');
-const unifStruct = (src) => src.slice(src.indexOf('struct Uniforms {'), src.indexOf('\n};', src.indexOf('struct Uniforms {')));
-ok(unifStruct(TEMPORAL_WGSL) === unifStruct(COMPOSITE_WGSL), 'it is the composite pass\'s struct, not a hand-kept copy');
+// Recompute WGSL's uniform-layout rules from the struct text alone, and compare
+// with the slots the renderer writes to.
+{
+  const RULES = { 'f32': [1, 1], 'vec2<f32>': [2, 2], 'vec3<f32>': [4, 3], 'vec4<f32>': [4, 4], 'mat4x4<f32>': [4, 16] };
+  const fields = [...UNIFORMS_WGSL.matchAll(/^\s*(\w+)\s*: ([^\n]+),$/gm)].map((m) => [m[1], m[2].trim()]);
+  let at = 0;
+  const wrong = [];
+  for (const [name, type] of fields) {
+    const arr = type.match(/^array<vec4<f32>, (\d+)>$/);
+    const [align, size] = arr ? [4, 4 * Number(arr[1])] : RULES[type];
+    at = Math.ceil(at / align) * align;
+    if (U[name] !== at) wrong.push(`${name}: js ${U[name]}, wgsl ${at}`);
+    at += size;
+  }
+  ok(fields.length > 30 && fields.length === Object.keys(U).length && wrong.length === 0,
+     `all ${fields.length} slots match WGSL's own layout rules${wrong.length ? ': ' + wrong : ''}`);
+  ok(UNIFORM_FLOATS === Math.ceil(at / 4) * 4 && UNIFORM_BYTES === UNIFORM_FLOATS * 4, `and the buffer is exactly the struct (${UNIFORM_BYTES} bytes)`);
+}
+ok(['camPos', 'camTarget', 'yaw', 'time', 'marchSteps', 'iterations', 'shapeParams'].every((n) => GEOMETRY_SLOTS.includes(U[n]))
+   && ['jitter', 'historyWeight', 'colorPhase', 'paletteA', 'coneRadius'].every((n) => !GEOMETRY_SLOTS.includes(U[n])),
+   'the same-picture test watches geometry, and ignores jitter, filtering and colour');
 ok(!TEMPORAL_WGSL.includes('`') && !COMPOSITE_WGSL.includes('`'), 'no backtick inside a WGSL payload');
 
 console.log('\nTemporal pass structure');
@@ -144,7 +157,8 @@ ok(/clamp\(sampleCatmullRom\(histMaterial/.test(TEMPORAL_WGSL) && /clamp\(sample
    'history is clamped to the current neighbourhood (rejection)');
 ok(/hm\.x = clamp\(hm\.x \/ hm\.y, baseLo, baseHi\) \* hm\.y;/.test(TEMPORAL_WGSL),
    'the palette COORDINATE, not just the weighted sum, is range-clamped');
-ok(/if \(abs\(yaw\) < 4\.0\)/.test(TEMPORAL_WGSL), 'reprojection reproduces the explorer yaw camera basis');
+ok(/if \(abs\(yaw\) < 4\.0\)/.test(TEMPORAL_WGSL) && [MATERIAL_WGSL, COMPOSITE_WGSL].every((s) => s.includes(CAMERA_WGSL)),
+   'every pass shares one camera, explorer yaw basis included');
 ok(/let focal = 1\.0 \/ tan\(u\.fov \* 0\.5\);/.test(TEMPORAL_WGSL), 'and the same focal length as the primary camera');
 ok(/out\.pos = vec4<f32>\(xy, 0\.0, 1\.0\);/.test(TEMPORAL_WGSL), 'fullscreen triangle vertex stage');
 
@@ -154,11 +168,11 @@ ok(/out\.depth = vec4<f32>\(select\(tNear, t, hit\), 0\.0, 0\.0, 0\.0\);/.test(M
    'hits report their distance and misses their closest approach');
 ok(/fn hitEpsilon\(\)/.test(MATERIAL_WGSL) && /let hitEps = hitEpsilon\(\);/.test(MATERIAL_WGSL),
    'the surface march uses the pixel-footprint epsilon');
-ok(/return max\(fixedEps, pixelAngle \* u\.temporal\.x\);/.test(MATERIAL_WGSL),
+ok(/return max\(fixedEps, pixelAngle \* u\.coneRadius\);/.test(MATERIAL_WGSL),
    'which is never finer than the fixed epsilon');
-ok(/d\[U\.temporal\] = accNow \? 0 : MOVING_CONE_RADIUS;/.test(bg),
+ok(/d\[U\.coneRadius\] = accNow \? 0 : MOVING_CONE_RADIUS;/.test(bg),
    'accumulating frames keep the fixed epsilon (cone radius 0)');
-ok(/\{ format: DEPTH_FORMAT, writeMask: 0 \}/.test(bg), 'attractor lines mask the depth attachment off');
+ok(/\{ format: DEPTH_FORMAT, writeMask: 0 \}/.test(gpu), 'attractor lines mask the depth attachment off');
 ok(/-u\.jitter\.x, u\.jitter\.y/.test(ATTRACTOR_WGSL), 'attractor lines take the same subpixel offset (y flipped for clip space)');
 
 console.log('\nComposite / bloom');
@@ -170,15 +184,16 @@ ok(/sceneMax \* 2\.5/.test(COMPOSITE_WGSL), 'transparent coverage uses the brigh
 ok(/const GLOW_TINT : f32 = 0\.18;/.test(COMPOSITE_WGSL), 'glow veil strength is a named constant');
 ok(!COMPOSITE_WGSL.includes('@binding(5)'), 'composite still gains no binding (see moving-aa.test.js)');
 ok(/if \(sharpen > 0\.001\)/.test(COMPOSITE_WGSL), 'sharpening is gated off for accumulated frames');
-ok(/if \(temporalFrame && plan\.weight > 0\) d\[U\.edgeAAGain\] = 0\.0;/.test(bg),
+ok(/d\[U\.edgeAAGain\] = settled \|\| reprojecting \? 0 : state\.edgeAA;/.test(bg),
    'the moving-edge filter stands down once a frame has temporal history');
 
 console.log('\nRenderer plumbing');
 ok(/canvasView = state\.context\.getCurrentTexture\(\)\.createView\(\);[\s\S]*?updateUniforms\(nowMs\);/.test(bg),
    'the swapchain is acquired before temporal state is planned, so a skipped frame cannot desync it');
-ok(/destroyTargets\(\);\s*\n\s*state\.trajBuffer/.test(bg), 'destroy() releases every target through destroyTargets()');
+ok(/state\.gpu\?\.destroy\(\);/.test(bg) && /destroy\(\) \{\s*this\.device\.destroy\(\);/.test(gpu),
+   'destroy() destroys the device, which releases everything made from it');
 ok(!/accumA|accumB|bloomAView|bloomBView/.test(bg), 'no references to the removed accumulation/bloom targets remain');
-ok(/history\.length === 2/.test(bg) && /if \(temporalAllowed\(state\.taaOn, state\.qualityScale\)\) \{/.test(bg),
+ok(/history\.length === 2/.test(bg) && /resize\(renderW, renderH, temporalAllowed\(state\.taaOn, state\.qualityScale\)\)/.test(bg),
    'history textures exist only where temporal filtering is in use');
 
 console.log(`\n${passed} passed, ${failed} failed`);

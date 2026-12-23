@@ -55,33 +55,24 @@ JavaScript it still works as one grouped list.
 
 ## 3. How a shape is registered
 
-`src/shapes.js` is the single registry. Each entry is `{ name, kind, cam }` and
-its **id is its index**:
+`src/shapes.js` is the single registry. A shape's **id is its index**, and each
+entry is `{ name, kind, cam, de, seam?, hud? }`; the file's header documents the
+fields. `kind` is `surface`, `line` or `volume`, `cam` is the orbit distance that
+frames it, and `de` is the WGSL call that evaluates a surface's estimator.
 
-- `kind` is `surface` (distance-estimated and sphere-traced), `line` (an ODE
-  trajectory drawn as a line strip) or `volume` (a density field).
-- `cam` is the orbit distance that frames it.
-
-Everything else is derived: the renderer's `FRACTAL_IDS` and `CAM_RADIUS`, the
-HUD names, the diagnostics model names, and — through `shapeKindWGSL()` — the
-shader tests `isLineShape` / `isVolumeShape` / `isSurfaceShape`. Before this,
-those were hand-kept copies in five files and had drifted (diagnostics was four
-shapes behind and called anything with id ≥ 25 an attractor, including the
-ziggurat).
+Everything else is derived, including the shader: `raymarchWGSL(id)` compiles a
+module around `de`, and the post chain is told only the kind.
 
 **Never reorder or delete an entry**: a shipped id must keep meaning the same
-shape. New shapes are appended. Kinds no longer need contiguous id ranges, and
-`mapDE` dispatches with a `switch` on the integer id rather than a ladder of
-float thresholds.
+shape. New shapes are appended.
 
 ### Checklist for a new surface
 
-1. Append `{ name, kind: 'surface', cam }` to `SHAPES`.
-2. Write the estimator (new ones go in `src/shaders/catalog.wgsl.js`) and add a
-   `case` for its id in `mapDE` (`fractal-base.wgsl.js`).
+1. Write the estimator (new ones go in `src/shaders/catalog.wgsl.js`).
+2. Append `{ name, kind: 'surface', cam, de: 'myEstimator(pos)' }` to `SHAPES`.
 3. Add an `<option>` under the right type in `index.html`, and a note in `NOTES`.
-4. `node tools/registry.test.js` checks the id is dispatched, selectable and
-   described; `tools/catalog.test.js` checks the menu.
+4. `node tools/registry.test.js` checks the estimator exists and the shape is
+   selectable and described; `tools/shader-check.html` compiles every shader.
 
 ### Checklist for a new attractor
 
@@ -211,12 +202,7 @@ Done and verified:
 Built, compiled and tested, but **visual check incomplete** (software rendering
 of the new surfaces was too slow to finish in session):
 
-| Status | Shapes |
-|---|---|
-| Rendered, look right | Great dodecahedron, Hyperbolic paraboloid, Schwarz P, Schwarz D, Neovius, Schoen I-WP, Compound of five tetrahedra |
-| Rendered, need work | Horn torus and Spindle torus (the cutaway faces the camera, so they read as beans, not tori); Kaleidoscopic IFS (renders as a featureless lump; needs offset/twist tuning or a different chamber) |
-| Fixed, not re-rendered | Stella octangula fractal (first render was a solid cube; it converges to one, so it is now held at its 2nd–3rd stage) |
-| Not yet rendered | Cayley, Clebsch, Kummer, Great stellated dodecahedron, Compound of five cubes, Sierpiński tetrahedron, Octahedron flake, Jerusalem cube, Cantor dust, the four Euclidean honeycombs, Hyperboloid, Linked tori, Genus-two surface, Metaballs, Superquadric |
+All of these have since been rendered (see session 2).
 
 ### Plan for session 2
 
@@ -240,3 +226,15 @@ of the new surfaces was too slow to finish in session):
    agrees, and check the deployed page.
 6. Then start the **moderate tier** (section 6), suggested order: knots and links
    → 4D polytopes → {3,5,3} and {5,3,5} honeycombs.
+
+### Session 2: one shader per shape, and the visual pass
+
+- Each shape now compiles its own shader (RENDERING_ENGINE.md, section 4.2), which
+  made software rendering fast enough to finish the visual pass: all 29 catalogue
+  surfaces were rendered and looked at.
+- Horn and spindle tori: the cut now faces the opening view and the ring is tipped
+  toward it. Kaleidoscopic IFS: new constants, chosen from a sweep of twelve; it is
+  now a cube pierced by star-shaped tunnels. Linked tori and the genus-two surface
+  were edge-on to the opening view and have been turned.
+- Still open from the plan above: items 3 (metaballs and superquadric) and 4 (feel
+  on a real phone), then the moderate tier.
