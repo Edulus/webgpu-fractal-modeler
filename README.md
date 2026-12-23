@@ -73,6 +73,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── shapes.js                 THE shape registry: ids, kinds, orbit distances (pure)
 │   ├── polytopes.js              the six regular 4D polytopes, derived from their mirrors (pure)
 │   ├── knots.js                  knots as sums of waves, and their generated WGSL (pure)
+│   ├── load.js                   keeps slow graphics hardware responsive (pure)
 │   ├── support.js                what to say when WebGPU cannot start (pure)
 │   ├── catalog.js                Family/Type/Shape picker logic (pure, no DOM)
 │   ├── attractors.js             strange attractors: equations, fits, trajectories (pure)
