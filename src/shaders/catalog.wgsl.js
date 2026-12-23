@@ -101,6 +101,99 @@ fn catTPMS(pos : vec3<f32>, which : i32) -> DEResult {
   return res;
 }
 
+// The Lidinoid and the Fischer-Koch S surface, built the same way. Parameters:
+// 0 cell size, 1 wall half-thickness in field units. Both fields repeat every
+// 2 pi, and their steepest slope over the whole cell was found by a dense search
+// polished by ascent (tools/surfaces.test.js): 2.598 and 2.444. The bounds below
+// keep 4% in hand.
+fn catTwisted(pos : vec3<f32>, lidinoid : bool) -> DEResult {
+  const R : f32 = 1.35;
+  let clipped = u.flyMode < 0.5;
+  let ball = length(pos) - R;
+  if (clipped && ball > 0.25) { return DEResult(ball, 0.4); }
+  let freq = 2.0 * PI / max(shapeParam(0u), 1e-3);
+  let half = shapeParam(1u);
+  let q = pos * freq;
+  let s = sin(q);
+  let c = cos(q);
+  let c2 = cos(2.0 * q);
+  var f = 0.0;
+  var lip = 2.55;
+  if (lidinoid) {
+    let s2 = sin(2.0 * q);
+    f = 0.5 * (s2.x * c.y * s.z + s2.y * c.z * s.x + s2.z * c.x * s.y)
+      - 0.5 * (c2.x * c2.y + c2.y * c2.z + c2.z * c2.x) + 0.15;
+    lip = 2.7;
+  } else {
+    f = c2.x * s.y * c.z + c.x * c2.y * s.z + s.x * c.y * c2.z;
+  }
+  let shell = (abs(f) - half) / (lip * freq);
+  // One palette band for each side of the sheet, varied a little along it.
+  let trap = 0.2 + 0.42 * select(0.0, 1.0, f >= 0.0) + 0.16 * clamp(0.5 + 0.25 * (c.x - c.y), 0.0, 1.0);
+  return DEResult(select(shell, max(shell, ball), clipped), trap);
+}
+
+// ---- Chmutov surfaces -----------------------------------------------------------
+// T(x) + T(y) + T(z) = level, with T the Chebyshev polynomial of even degree n
+// (parameter 0; parameter 1 is the level). T swings between -1 and 1 inside the
+// cube and shoots up outside it, so the solid where the sum is below the level is
+// finite and needs no clipping. At level -1 or 1 its lobes meet in points.
+//
+// T and its derivative, by the usual recurrences.
+fn chebyshev(n : i32, x : f32) -> vec2<f32> {
+  var t0 = 1.0;
+  var t1 = x;
+  var u0 = 1.0;
+  var u1 = 2.0 * x;
+  for (var k = 1; k < n; k = k + 1) {
+    let t2 = 2.0 * x * t1 - t0;
+    t0 = t1;
+    t1 = t2;
+    if (k < n - 1) {
+      let u2 = 2.0 * x * u1 - u0;
+      u0 = u1;
+      u1 = u2;
+    }
+  }
+  return vec2<f32>(t1, f32(n) * u1);
+}
+
+// A bound on |T''| from 0 out to x: from the differential equation inside the cube,
+// and the value at its face, with room for the little the solid bulges, near it.
+fn chebyshevBend(n : f32, x : f32) -> f32 {
+  let face = 1.4 * n * n * (n * n - 1.0) / 3.0;
+  let w = 1.0 - x * x;
+  if (w < 0.002) { return face; }
+  return min(face, n * n / w + x * n / (w * sqrt(w)));
+}
+
+fn catChmutov(pos : vec3<f32>) -> DEResult {
+  const S : f32 = 0.85;       // world half-width of the cube
+  const REACH : f32 = 0.25;   // longest step, in cube units
+  let n = clamp(i32(round(shapeParam(0u) * 0.5)) * 2, 2, 12);
+  let level = clamp(shapeParam(1u), -1.0, 1.0);
+  // A corner toward the opening view.
+  let q = catRot(catRot(pos, vec3<f32>(0.0, 1.0, 0.0), 0.6), vec3<f32>(0.0, 0.0, 1.0), 0.42) / S;
+
+  // The solid ends where one T alone can reach level + 2.
+  let top = max(level + 2.0, 1.0);
+  let edge = cosh(log(top + sqrt(top * top - 1.0)) / f32(n));
+  let box = length(max(abs(q) - vec3<f32>(edge), vec3<f32>(0.0)));
+  if (box > 0.02) { return DEResult(box * S, 0.4); }
+
+  let x = chebyshev(n, q.x);
+  let y = chebyshev(n, q.y);
+  let z = chebyshev(n, q.z);
+  let f = x.x + y.x + z.x - level;
+  let slope = length(vec3<f32>(x.y, y.y, z.y));
+  // The sum's second derivatives are just the three T'', so no surface can be nearer
+  // than the d solving slope d + bend d^2 / 2 = |f|.
+  let far = abs(q) + REACH;
+  let bend = chebyshevBend(f32(n), max(far.x, max(far.y, far.z)));
+  let d = min(REACH, 2.0 * abs(f) / max(slope + sqrt(slope * slope + 2.0 * bend * abs(f)), 1e-6));
+  return DEResult(S * d * sign(f), clamp(0.12 + 0.5 * length(q) , 0.0, 1.0));
+}
+
 // ---- Algebraic surfaces --------------------------------------------------------
 // Polynomials in surface coordinates q = pos / S. Distance is |f| / |grad f|
 // (in world units), with Barth's guards: a floor on the gradient (it vanishes at

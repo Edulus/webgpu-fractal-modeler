@@ -120,6 +120,10 @@ export const SHAPES = [
   { name: 'borromean', kind: 'surface', cam: 3.2, de: 'knot_borromean(pos)' },  // 80
   { name: 'whitehead', kind: 'surface', cam: 3.2, de: 'knot_whitehead(pos)' },  // 81
   { name: 'torusknot', kind: 'surface', cam: 3.2, de: 'torusKnot(pos)' },  // 82
+  // ---- More implicit surfaces ----
+  { name: 'lidinoid', kind: 'surface', cam: 3.2, de: 'catTwisted(pos, true)' },  // 83
+  { name: 'fischerkoch', kind: 'surface', cam: 3.2, de: 'catTwisted(pos, false)' },  // 84
+  { name: 'chmutov', kind: 'surface', cam: 3.4, de: 'catChmutov(pos)' },  // 85
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

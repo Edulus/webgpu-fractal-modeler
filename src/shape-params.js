@@ -111,6 +111,30 @@ function fourDimensional(...extra) {
   ];
 }
 
+// Cell size and wall for the sheet around a repeating wave field.
+function periodicSheet(cell, wall, wallMax) {
+  return [
+    {
+      slot: 0, key: 'cellSize', label: 'Cell size',
+      min: 0.9, max: 2.6, step: 0.01, default: cell,
+      domain: 'geometry',
+      constraint: { kind: 'derived', derives: ['frequency', 'slope bound'] },
+      note: 'The distance after which the surface repeats. The frequency and the '
+          + 'marching bound are both derived from it, so every value is safe. Small '
+          + 'cells show more of the pattern; large ones let you see into it.',
+    },
+    {
+      slot: 1, key: 'wallThickness', label: 'Wall thickness',
+      min: 0.06, max: wallMax, step: 0.01, default: wall,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'Half the thickness of the sheet, in units of the field. It is taken from '
+          + '|f| and so cannot affect the slope bound. Past the top of the range '
+          + 'the passages are too narrow to see into.',
+    },
+  ];
+}
+
 const strandThickness = {
   slot: 0, key: 'thickness', label: 'Thickness',
   min: 0.35, max: 1.4, step: 0.01, default: 1,
@@ -122,6 +146,28 @@ const strandThickness = {
 };
 
 export const SHAPE_PARAMS = {
+  lidinoid: periodicSheet(1.5, 0.13, 0.5),
+  fischerkoch: periodicSheet(1.5, 0.2, 0.7),
+  chmutov: [
+    {
+      slot: 0, key: 'degree', label: 'Degree',
+      min: 4, max: 12, step: 2, default: 6, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The degree of the Chebyshev polynomial. Only even degrees close up into '
+          + 'a finite object. The step bound is computed from the degree, so all are '
+          + 'safe; beyond 12 the lobes are too small to make out.',
+    },
+    {
+      slot: 1, key: 'level', label: 'Level',
+      min: -1, max: 1, step: 0.02, default: -1,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The value the three polynomials must add up to. At -1 separate lobes just '
+          + 'touch in points, 54 of them at degree 6; between the ends the surface is '
+          + 'smooth; at 1 its windows close to points.',
+    },
+  ],
   trefoil: [strandThickness],
   figure8: [strandThickness],
   threetwist: [strandThickness],
