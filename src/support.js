@@ -11,6 +11,7 @@ export function explainUnsupported(reason, env = {}) {
   // Shown for both "no WebGPU" and "no adapter": on Linux either can be the block.
   const linuxSteps = env.chromium && linux ? [
     'Chrome on Linux only allows WebGPU on some graphics cards by default. To allow yours: open chrome://flags, enable “Unsafe WebGPU Support” and “Vulkan”, then press Relaunch.',
+    'Check that “Use graphics acceleration when available” is on in Chrome’s system settings.',
     'Still nothing? chrome://gpu lists what is blocking WebGPU. Up-to-date graphics drivers with Vulkan support are needed.',
   ] : null;
 

@@ -111,6 +111,15 @@ export const SHAPES = [
   { name: 'cell600', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL600)' },  // 72
   { name: 'hopf', kind: 'surface', cam: 3.4, de: 'fdHopf(pos)' },  // 73
   { name: 'clifford', kind: 'surface', cam: 3.4, de: 'fdClifford(pos)' },  // 74
+  // ---- Knots and links (knots.wgsl.js, knots.js) ----
+  { name: 'trefoil', kind: 'surface', cam: 3.2, de: 'knot_trefoil(pos)' },  // 75
+  { name: 'figure8', kind: 'surface', cam: 3.2, de: 'knot_figure8(pos)' },  // 76
+  { name: 'threetwist', kind: 'surface', cam: 3.2, de: 'knot_threetwist(pos)' },  // 77
+  { name: 'stevedore', kind: 'surface', cam: 3.2, de: 'knot_stevedore(pos)' },  // 78
+  { name: 'granny', kind: 'surface', cam: 3.2, de: 'knot_granny(pos)' },  // 79
+  { name: 'borromean', kind: 'surface', cam: 3.2, de: 'knot_borromean(pos)' },  // 80
+  { name: 'whitehead', kind: 'surface', cam: 3.2, de: 'knot_whitehead(pos)' },  // 81
+  { name: 'torusknot', kind: 'surface', cam: 3.2, de: 'torusKnot(pos)' },  // 82
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

@@ -11,6 +11,7 @@
 import { ENGEL_WGSL } from './engel.wgsl.js';
 import { CATALOG_WGSL } from './catalog.wgsl.js';
 import { FOURD_WGSL } from './fourd.wgsl.js';
+import { KNOTS_SHADER_WGSL } from './knots.wgsl.js';
 
 export const FRACTAL_WGSL = /* wgsl */ `
 // ---- Constants ------------------------------------------------------------
@@ -1605,4 +1606,4 @@ fn deQuasicrystal(pos : vec3<f32>) -> DEResult {
   res.trap = clamp(length(pos) / CLIP, 0.0, 1.0);
   return res;
 }
-${CATALOG_WGSL}${FOURD_WGSL}`;
+${CATALOG_WGSL}${FOURD_WGSL}${KNOTS_SHADER_WGSL}`;
