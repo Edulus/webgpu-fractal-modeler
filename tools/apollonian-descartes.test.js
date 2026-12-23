@@ -9,6 +9,7 @@
 
 import fs from 'node:fs';
 import { FRACTAL_WGSL } from '../src/shaders/fractal.wgsl.js';
+import { FRACTAL_IDS, HUD_NAMES } from '../src/shapes.js';
 import { paramsFor, defaultsFor } from '../src/shape-params.js';
 
 let passed = 0;
@@ -38,7 +39,7 @@ ok(near(defaults.seedCurvature, KMIN, 1e-12),
 ok(defaults.recursionDepth === 18, 'default recursion depth is 18');
 
 const shader = FRACTAL_WGSL;
-const start = shader.indexOf('fn dePenrose');
+const start = shader.indexOf('fn deDescartes');
 const body = shader.slice(start, shader.indexOf('\n}', start) + 2);
 ok(start >= 0, 'runtime id-8 estimator exists');
 ok(body.includes('9.0 * k * k - 18.0 * k - 3.0'),
@@ -133,11 +134,8 @@ ok(html.includes('<option value="penrose">Canonical Apollonian (Descartes)</opti
 ok(html.includes("penrose: ['Canonical Apollonian (Descartes)'"),
    'static NOTES table owns the canonical wall label');
 
-const ui = fs.readFileSync('src/apollonian-descartes-ui.js','utf8');
-ok(ui.includes("INTERNAL_KEY = 'penrose'") && ui.includes("PUBLIC_HUD = 'apollonian-descartes'"),
-   'compatibility adapter translates only the historical id-8 HUD name');
-ok(!ui.includes('createElement') && !ui.includes('queueMicrotask'),
-   'compatibility adapter no longer injects selector options or wall-note content');
+ok(FRACTAL_IDS.penrose === 8 && HUD_NAMES[8] === 'apollonian-descartes',
+   'id 8 keeps its historical key, and the HUD shows what it really is');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

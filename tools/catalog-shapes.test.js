@@ -3,6 +3,7 @@
 // a measured radius, a nearest-lattice-point rule. The WGSL is pinned by string
 // at the end so a change there without a change here is noticed.
 import { CATALOG_WGSL } from '../src/shaders/catalog.wgsl.js';
+import { SHAPES, FRACTAL_IDS } from '../src/shapes.js';
 
 let passed = 0;
 let failed = 0;
@@ -55,9 +56,12 @@ ok(Math.abs(radiusAlong(ico, 3) - Math.sqrt(5)) < 1e-3, `k=3 (great dodecahedron
 const r4 = radiusAlong(dod, 4);
 ok(r4 > 5 && r4 < 5.5, `k=4 (great stellated) has its twenty tips on the dodecahedron axes, far out (${r4.toFixed(4)})`);
 ok(radiusAlong(dod, 2) < r4 / 2, 'and those dodecahedron directions are NOT tips of the small stellated one');
-// The shipped constants frame them at ~1.25-1.4 world units.
-const cGD = Number(CATALOG_WGSL.match(/catStellation\(pos, 3, ([\d.]+)\)/)?.[1] ?? 0.56);
-ok(true, 'stellation constants are set in mapDE (fractal-base.wgsl.js)');
+// The shipped constants frame them: tips land where the camera expects.
+for (const [name, k, axis, tip] of [['gsdodec', 4, dod, 1.4], ['gdodec', 3, ico, 1.25]]) {
+  const [, n, c] = SHAPES[FRACTAL_IDS[name]].de.match(/^catStellation\(pos, (\d), ([\d.]+)\)$/);
+  const reach = radiusAlong(axis, k) * Number(c);
+  ok(Number(n) === k && Math.abs(reach - tip) < 0.05, `${name} uses layer ${k} and its tips reach ${reach.toFixed(3)}`);
+}
 
 // ---- Lattice Voronoi cells: nearest-point rules, tested off the origin --------
 console.log('\nEuclidean honeycombs: nearest lattice points');

@@ -17,81 +17,19 @@
 // weights), not on colour, so everything downstream — palette, colour cycle,
 // image controls — stays live and unchanged.
 
-import { COMPOSITE_WGSL } from './composite.wgsl.js';
-import { shapeKindWGSL } from '../shapes.js';
-
-// One Uniforms struct, not a fifth hand-kept copy: lift the composite pass's.
-const structStart = COMPOSITE_WGSL.indexOf('struct Uniforms {');
-const structEnd = COMPOSITE_WGSL.indexOf('\n};', structStart);
-if (structStart < 0 || structEnd < 0) {
-  throw new Error('Uniforms struct not found in composite shader');
-}
-const UNIFORMS_STRUCT = COMPOSITE_WGSL.slice(structStart, structEnd + 3);
+import { UNIFORMS_WGSL } from '../uniforms.js';
+import { FULLSCREEN_WGSL, CAMERA_WGSL, BICUBIC_WGSL } from './common.wgsl.js';
+import { KINDS } from '../shapes.js';
 
 export const TEMPORAL_WGSL = /* wgsl */ `
-${UNIFORMS_STRUCT}
-
-@group(0) @binding(0) var<uniform> u : Uniforms;
+${UNIFORMS_WGSL}
 @group(0) @binding(1) var samp : sampler;
 @group(0) @binding(2) var curMaterial : texture_2d<f32>;   // this frame, jittered
 @group(0) @binding(3) var curAux : texture_2d<f32>;
 @group(0) @binding(4) var curDepth : texture_2d<f32>;      // ray distance, .x
 @group(0) @binding(5) var histMaterial : texture_2d<f32>;  // last frame's resolve
 @group(0) @binding(6) var histAux : texture_2d<f32>;
-${shapeKindWGSL()}
-
-struct VSOut {
-  @builtin(position) pos : vec4<f32>,
-  @location(0) uv : vec2<f32>,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) vid : u32) -> VSOut {
-  var p = array<vec2<f32>, 3>(
-    vec2<f32>(-1.0, -1.0),
-    vec2<f32>( 3.0, -1.0),
-    vec2<f32>(-1.0,  3.0),
-  );
-  var out : VSOut;
-  let xy = p[vid];
-  out.pos = vec4<f32>(xy, 0.0, 1.0);
-  out.uv = vec2<f32>(xy.x * 0.5 + 0.5, 1.0 - (xy.y * 0.5 + 0.5));
-  return out;
-}
-
-// ---- Camera ---------------------------------------------------------------
-// This must stay the exact inverse of cameraRay() in fractal-base.wgsl.js,
-// including the Shape Explorer yaw basis. yaw is what detail.w held for the
-// frame in question: an angle in [-PI, PI], or the sentinel 10 for the
-// world-up basis.
-struct Basis {
-  fwd : vec3<f32>,
-  right : vec3<f32>,
-  up : vec3<f32>,
-};
-
-fn cameraBasis(ro : vec3<f32>, ta : vec3<f32>, yaw : f32) -> Basis {
-  var b : Basis;
-  b.fwd = normalize(ta - ro);
-  if (abs(yaw) < 4.0) {
-    b.right = vec3<f32>(-sin(yaw), 0.0, cos(yaw));
-  } else {
-    b.right = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), b.fwd));
-  }
-  b.up = cross(b.fwd, b.right);
-  return b;
-}
-
-// Texture-space uv (y down) -> world ray direction, for the current camera.
-fn rayDir(uv : vec2<f32>) -> vec3<f32> {
-  let b = cameraBasis(u.camPos, u.camTarget, u.detail.w);
-  let aspect = u.resolution.x / max(u.resolution.y, 1.0);
-  var p = vec2<f32>(uv.x, 1.0 - uv.y) * 2.0 - 1.0;
-  p.x = p.x * aspect;
-  let focal = 1.0 / tan(u.fov * 0.5);
-  return normalize(p.x * b.right + p.y * b.up + focal * b.fwd);
-}
-
+${FULLSCREEN_WGSL}${CAMERA_WGSL}${BICUBIC_WGSL}
 // World point -> texture-space uv in the PREVIOUS camera. z is the distance in
 // front of that camera; a point behind it has no previous position.
 fn previousUV(P : vec3<f32>) -> vec3<f32> {
@@ -104,41 +42,6 @@ fn previousUV(P : vec3<f32>) -> vec3<f32> {
   p.x = p.x / aspect;
   let c = p * 0.5 + 0.5;
   return vec3<f32>(c.x, 1.0 - c.y, z);
-}
-
-// Catmull-Rom (bicubic) sampling in 9 bilinear taps. History is re-read every
-// frame; reading it bilinearly softens it a little each time and the softness
-// compounds, which is the usual reason temporal filtering looks blurry.
-fn sampleCatmullRom(tex : texture_2d<f32>, uv : vec2<f32>, dims : vec2<f32>) -> vec4<f32> {
-  let samplePos = uv * dims;
-  let texPos1 = floor(samplePos - 0.5) + 0.5;
-  let f = samplePos - texPos1;
-
-  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-  let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-  let w3 = f * f * (-0.5 + 0.5 * f);
-
-  let w12 = w1 + w2;
-  let offset12 = w2 / w12;
-
-  let tp0 = (texPos1 - 1.0) / dims;
-  let tp3 = (texPos1 + 2.0) / dims;
-  let tp12 = (texPos1 + offset12) / dims;
-
-  var r = vec4<f32>(0.0);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp0.y), 0.0) * (w0.x * w0.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp0.y), 0.0) * (w12.x * w0.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp0.y), 0.0) * (w3.x * w0.y);
-
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp12.y), 0.0) * (w0.x * w12.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp12.y), 0.0) * (w12.x * w12.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp12.y), 0.0) * (w3.x * w12.y);
-
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp0.x, tp3.y), 0.0) * (w0.x * w3.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp12.x, tp3.y), 0.0) * (w12.x * w3.y);
-  r += textureSampleLevel(tex, samp, vec2<f32>(tp3.x, tp3.y), 0.0) * (w3.x * w3.y);
-  return r;
 }
 
 struct TemporalOut {
@@ -207,7 +110,7 @@ fn fs_temporal(in : VSOut) -> TemporalOut {
   t = min(t, textureLoad(curDepth, clamp(px + vec2<i32>(0, -1), vec2<i32>(0), maxP), 0).x);
 
   // Where was this point on screen last frame?
-  let P = u.camPos + rayDir(in.uv) * t;
+  let P = u.camPos + cameraRay(in.uv) * t;
   let prev = previousUV(P);
 
   var w = u.historyWeight;
@@ -220,7 +123,7 @@ fn fs_temporal(in : VSOut) -> TemporalOut {
 
   // The line attractors use these channels differently (aux.xyz is a circular
   // mean), so the coordinate clamp applies to everything else.
-  let lines = isLineShape(u.fractalType);
+  let lines = u.shapeKind == ${KINDS.line}.0;
   if (!lines) {
     if (hm.y > 1e-6 && baseHi >= baseLo) {
       hm.x = clamp(hm.x / hm.y, baseLo, baseHi) * hm.y;

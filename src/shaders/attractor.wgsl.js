@@ -11,39 +11,10 @@
 // RGB. The post chain resolves that coordinate through the live palette, which
 // lets colour cycling remain palette-faithful on a converged frame.
 
+import { UNIFORMS_WGSL } from '../uniforms.js';
+
 export const ATTRACTOR_WGSL = /* wgsl */ `
-// Mirrors the shared Uniforms struct through jitter. The backing buffer has
-// more fields after this, but this shader does not need them.
-struct Uniforms {
-  resolution : vec2<f32>,
-  time       : f32,
-  dpr        : f32,
-  camPos     : vec3<f32>,
-  fov        : f32,
-  camTarget  : vec3<f32>,
-  fractalType: f32,
-  power      : f32,
-  mbScale    : f32,
-  mbMinRadius: f32,
-  mbFixedRad : f32,
-  paletteA   : vec4<f32>,
-  paletteB   : vec4<f32>,
-  paletteC   : vec4<f32>,
-  paletteD   : vec4<f32>,
-  glowStrength : f32,
-  fogDensity   : f32,
-  shadowSoftness: f32,
-  aoStrength   : f32,
-  qualityScale : f32,
-  bgMode       : f32,
-  reducedMotion: f32,
-  _pad         : f32,
-  viewProj     : mat4x4<f32>,
-  jitter       : vec2<f32>,
-};
-
-@group(0) @binding(0) var<uniform> u : Uniforms;
-
+${UNIFORMS_WGSL}
 const TAU : f32 = 6.28318530718;
 
 struct VSOut {

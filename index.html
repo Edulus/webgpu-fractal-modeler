@@ -828,7 +828,7 @@
     import { installRendererDiagnostics, formatDiagnosticsPanel } from './src/diagnostics.js';
     import { TOUR_STEPS, STEP_MS, tourStateAt, bootPhaseAt } from './src/tour.js';
     import { paramsFor, effectiveRange } from './src/shape-params.js';
-    import { SHAPE_NAMES } from './src/shapes.js';
+    import { HUD_NAMES } from './src/shapes.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
 
     const canvas = document.getElementById('bg');
@@ -1602,7 +1602,7 @@
 
       // HUD: show live fractal/quality/fps (+ zoom while exploring).
       // Ids index the shape registry (src/shapes.js).
-      const names = SHAPE_NAMES;
+      const names = HUD_NAMES;
       setInterval(() => {
         const i = handle.info;
         // Ultra shares High's rung, so show the pixel density that sets it apart.

@@ -25,7 +25,9 @@ The design follows several principles:
 
 ## 2. Main source files
 
-- `src/fractal-bg.js` — device acquisition, pipelines, render targets, uniforms, cameras, render loop, lifecycle, quality plumbing, progressive accumulation, texture-limit fitting, and public API.
+- `src/gpu.js` — `GpuResources`: every layout, pipeline, buffer and render target belonging to one device. Recovery from a lost device builds a new one, so nothing can leak across.
+- `src/uniforms.js` — the one list of uniform fields, from which the WGSL struct and the JavaScript slots are both generated.
+- `src/fractal-bg.js` — device acquisition, uniform values, cameras, render loop, lifecycle, quality plumbing, progressive accumulation, texture-limit fitting, and public API.
 - `src/quality.js` — pure adaptive-quality decision logic, quality ladder, mode planning, texture-limit rung calculation, and optional environment-free diagnostic observation hooks.
 - `src/diagnostics.js` — developer snapshots, bounded rung history, report formatting, and the optional browser-facing diagnostics controller.
 - `src/camera.js` — pure orbit/fly mathematics, drift, zoom-rate helpers, and device-loss policy.
@@ -33,8 +35,9 @@ The design follows several principles:
 - `src/temporal.js` — pure policy for temporal antialiasing of moving frames: jitter sequence, history weights, and the hand-overs to and from progressive accumulation.
 - `src/palettes.js` — built-in cosine palettes.
 - `src/palette-io.js` — imported palette parsing and persistence.
-- `src/shaders/fractal.wgsl.js` — distance estimators and the clearance/centre-hit compute probe.
-- `src/shaders/material.wgsl.js` — palette-independent surface/material pass.
+- `src/shaders/common.wgsl.js` — the fullscreen triangle, camera and bicubic filter shared by several passes.
+- `src/shaders/fractal.wgsl.js` — the distance-estimator library.
+- `src/shaders/material.wgsl.js` — `raymarchWGSL(id)`, which assembles one shape's palette-independent material pass and clearance probe.
 - `src/shaders/attractor.wgsl.js` — strange-attractor line rendering.
 - `src/shaders/composite.wgsl.js` — palette resolution, bloom, image controls, tonemapping, and final presentation.
 - `src/shaders/temporal.wgsl.js` — the temporal resolve pass: reprojects last frame's material and blends the new frame into it.
@@ -70,7 +73,7 @@ It is deliberately:
 
 The probe supports clearance-relative fly movement and orbit surface re-pinning for deep zoom.
 
-Its two eight-byte buffers are created **once per device**, in `createStaticResources()`, and not in `createTargets()`: they do not depend on the render-target size, and `createTargets()` runs on every resize and rung change. They used to be recreated there while a readback was still in flight on the old staging buffer. When that readback finished it cleared the busy flag of the *new* probe while the new probe's own readback was pending, and the next probe copied into a buffer waiting to be mapped (`Buffer used in submit while pending map`), repeating every probe interval until the map completed. On a slow GPU that was seconds of console errors and no clearance reading.
+Its two eight-byte buffers are created **once per device**, in the `GpuResources` constructor, and not in `resize()`: they do not depend on the render-target size, and `resize()` runs on every resize and rung change. They used to be recreated there while a readback was still in flight on the old staging buffer. When that readback finished it cleared the busy flag of the *new* probe while the new probe's own readback was pending, and the next probe copied into a buffer waiting to be mapped (`Buffer used in submit while pending map`), repeating every probe interval until the map completed. On a slow GPU that was seconds of console errors and no clearance reading.
 
 The readback itself is `startProbeReadback()` in `src/probe.js`. It is handed the probe object it belongs to and touches nothing else: it may clear only that object's busy flag, and it publishes a reading only if that object is still the live probe. `tools/probe.test.js` drives it with fake buffers through the exact interleaving that used to fail.
 
@@ -78,9 +81,23 @@ The readback itself is `startProbeReadback()` in `src/probe.js`. It is handed th
 
 The first render pass writes two full-resolution `rgba16float` attachments, `sceneTex` and `auxTex`, and a third `r16float` attachment, `depthTex`, holding the distance along each ray to what the pixel shows. The pass stores material summaries rather than final RGB. The depth is not shaded and not accumulated; it exists only for the temporal resolve (section 4.3).
 
-The march stops at the quality rung's step ceiling (`u.detail.x`). `MAX_STEPS` is only the compile-time bound; the live break matters because without it every rung marched to 320 steps and the ladder's step column bought nothing.
+The march stops at the quality rung's step ceiling (`u.marchSteps`). `MAX_STEPS` is only the compile-time bound; the live break matters because without it every rung marched to 320 steps and the ladder's step column bought nothing.
 
 A frame that is **not** being accumulated stops the march at the pixel's own footprint rather than at the fixed epsilon: a ray is a hit once the surface is within `MOVING_CONE_RADIUS` render pixels of it at that distance (`hitEpsilon()` in `material.wgsl.js`). Fractals have detail at every scale, and anything smaller than the pixel it lands in cannot be drawn by one sample; it only appears as speckle that crawls as the view turns. The footprint is never finer than the fixed epsilon, so supersampled rungs are unaffected. An accumulating frame keeps the fixed, finer epsilon, because its 96 samples integrate exactly that sub-pixel detail.
+
+#### One shader per shape
+
+`raymarchWGSL(id)` builds a module around the estimator expression in the shape's registry entry. There is no run-time selection by id anywhere in WGSL. The previous design compiled every estimator into one shader behind a `switch`, and every pixel of every shape carried all of them. Measured at 240×160 on a software GPU:
+
+| Shape | Compile + first draw, before → after | Median frame, before → after |
+|---|---|---|
+| Mandelbulb | 10.8 s → 0.20 s | 1043 ms → 48 ms |
+| Menger sponge | 9.5 s → 0.17 s | 880 ms → 21 ms |
+| Gyroid | 10.2 s → 0.13 s | 793 ms → 9 ms |
+| {5,3,4} honeycomb | 9.8 s → 0.32 s | 1074 ms → 53 ms |
+| Ziggurat | 10.2 s → 0.12 s | 1434 ms → 19 ms |
+
+A real GPU will gain much less per frame than a software one; that has not been measured. Pipelines compile asynchronously on first use and are kept for the life of the device. While one compiles, `renderFrame()` draws nothing, the canvas keeps its last image, and the governor is not fed the wait.
 
 ### 4.3 Temporal resolve (moving frames)
 
@@ -205,7 +222,7 @@ MAX_STEPS = 320
 DE_ITERS  = 20
 ```
 
-The loops break at the live values in `u.detail`, so raising the static ceiling does not force low rungs to execute high-rung work.
+The loops break at the live values in the uniform block (`u.marchSteps`, `u.iterations`), so raising the static ceiling does not force low rungs to execute high-rung work.
 
 ### 7.3 Fixed modes and starting estimate
 

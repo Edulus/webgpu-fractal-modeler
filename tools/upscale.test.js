@@ -3,7 +3,7 @@
 // numeric part checks the Catmull-Rom weights the shader uses.
 import fs from 'node:fs';
 import { COMPOSITE_WGSL } from '../src/shaders/composite.wgsl.js';
-import { MATERIAL_WGSL } from '../src/shaders/material.wgsl.js';
+import { SURFACE_WGSL } from '../src/shaders/material.wgsl.js';
 
 let passed = 0;
 let failed = 0;
@@ -48,8 +48,8 @@ ok(/hash21\(in\.pos\.xy \+ fract\(u\.time\) \* 61\.0\)/.test(COMPOSITE_WGSL), 'd
 ok(!/hash21\(in\.uv \* u\.resolution/.test(COMPOSITE_WGSL), 'not per internal texel, which showed as blocks at low rungs');
 
 console.log('\nShadow ray offset');
-ok(/let shadowBias = max\(0\.002, hitEps \* t \* 2\.0\);/.test(MATERIAL_WGSL)
-   && /softShadow\(pos \+ n \* shadowBias,/.test(MATERIAL_WGSL),
+ok(/let shadowBias = max\(0\.002, hitEps \* t \* 2\.0\);/.test(SURFACE_WGSL)
+   && /softShadow\(pos \+ n \* shadowBias,/.test(SURFACE_WGSL),
    'the shadow ray starts outside the hit tolerance, which grows on moving frames');
 
 console.log(`\n${passed} passed, ${failed} failed`);

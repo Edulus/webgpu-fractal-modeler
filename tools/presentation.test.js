@@ -14,7 +14,9 @@ const modeStart = renderer.indexOf('  function applyCameraMode() {');
 const modeEnd = renderer.indexOf('  // Enable/disable drag/pinch/wheel navigation.', modeStart);
 const mode = renderer.slice(modeStart, modeEnd);
 check('camera mode still enables interactive controls', mode.includes('applyControls(interactive)'));
-check('camera mode still owns auto-orbit lifecycle', mode.includes('state.autoOrbit = !interactive'));
+check('the ambient camera runs on a clock that setAutoOrbit() stops',
+  renderer.includes('if (state.autoOrbit) state.driftTime +=') && /Math\.cos\(ax\) \* radius/.test(renderer)
+  && renderer.includes('rm ? 0.9 : state.driftTime * 0.09') && !mode.includes('autoOrbit'));
 check('entering Explorer does not change transparency/compositing', !mode.includes('applyTransparent('));
 
 const bootStart = html.indexOf('handle = await initFractalBackground');
