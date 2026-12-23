@@ -68,7 +68,75 @@ export const PARAM_SLOTS = 8;
 // Lower bound of the Descartes seed curvature: the symmetric tetrahedral case.
 const APD_K_MIN = 1 + Math.sqrt(6) / 2;
 
+// The controls every 4D shape shares. `extra` adds a shape's own.
+function fourDimensional(...extra) {
+  return [
+    {
+      slot: 0, key: 'turn4d', label: '4D turn',
+      min: 0, max: 1, step: 0.002, default: 0,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'Rotation in the xw plane, in whole turns. A rotation moves every point '
+          + 'rigidly in 4D, so any angle is safe; 0 to 1 is one full revolution. '
+          + 'The object is unchanged and only its projection turns inside out.',
+    },
+    {
+      slot: 1, key: 'spin4d', label: '4D spin',
+      min: 0, max: 0.15, step: 0.005, default: 0.03,
+      domain: 'geometry', rateOf: 'turn4d',
+      constraint: { kind: 'free' },
+      note: 'Turns per second added to the 4D turn. The renderer integrates it, so '
+          + 'changing the speed never makes the object jump. At 0 the object holds '
+          + 'still and the picture sharpens. The top speed is one turn in 7 seconds.',
+    },
+    {
+      slot: 2, key: 'tilt4d', label: '4D tilt',
+      min: 0, max: 1, step: 0.002, default: 0,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'A second 4D rotation, in the zw plane, applied before the turn. With '
+          + 'both, every orientation path a 4D object offers but a 3D one cannot is '
+          + 'reachable. Rigid, so safe at any angle.',
+    },
+    {
+      slot: 3, key: 'thickness4d', label: 'Thickness',
+      min: 0.4, max: 2, step: 0.02, default: 1,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'Multiplies the strut radius, which is subtracted from an exact distance, '
+          + 'so no value can break the march. Below 0.4 the struts of the 120-cell '
+          + 'are thinner than a pixel; above 2 its openings start to close.',
+    },
+    ...extra,
+  ];
+}
+
 export const SHAPE_PARAMS = {
+  cell5: fourDimensional(),
+  cell8: fourDimensional(),
+  cell16: fourDimensional(),
+  cell24: fourDimensional(),
+  cell120: fourDimensional(),
+  cell600: fourDimensional(),
+  hopf: fourDimensional({
+    slot: 4, key: 'fibres', label: 'Fibres',
+    min: 6, max: 30, step: 1, default: 16, integer: true,
+    domain: 'geometry',
+    constraint: { kind: 'free' },
+    note: 'Circles on the middle torus; the others carry fewer so that spacing is '
+        + 'even. The nearest one is found by rounding, so the count costs nothing. '
+        + 'Above 30 neighbouring circles touch at the default thickness.',
+  }),
+  clifford: fourDimensional({
+    slot: 4, key: 'squares', label: 'Squares',
+    min: 4, max: 28, step: 1, default: 14, integer: true,
+    domain: 'geometry',
+    constraint: { kind: 'free' },
+    note: 'Openings around each of the two directions of the flat torus. Found by '
+        + 'rounding, so the count costs nothing. Above 28 the ribs meet and the '
+        + 'openings close at the default thickness.',
+  }),
+
   mandelbulb: [
     {
       slot: 0, key: 'power', label: 'Power',
@@ -387,4 +455,12 @@ export function packParams(shape, values) {
   const clamped = clampParams(shape, values);
   for (const p of paramsFor(shape)) packed[p.slot] = clamped[p.key];
   return packed;
+}
+
+// The parameter a shape's renderer must advance with time, if it has one:
+// { rate, slot }, the rate parameter's key and the uniform slot it drives.
+export function drivenParam(name) {
+  const list = paramsFor(name);
+  const rate = list.find((p) => p.rateOf);
+  return rate ? { rate: rate.key, slot: list.find((p) => p.key === rate.rateOf).slot } : null;
 }

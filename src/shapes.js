@@ -102,6 +102,15 @@ export const SHAPES = [
   { name: 'genus2', kind: 'surface', cam: 3.2, de: 'catGenus2(pos)' },  // 64
   { name: 'metaballs', kind: 'surface', cam: 3.0, de: 'catMetaballs(pos)' },  // 65
   { name: 'superquadric', kind: 'surface', cam: 2.6, de: 'catSuperquadric(pos)' },  // 66
+  // ---- Four dimensions (fourd.wgsl.js, polytopes.js) ----
+  { name: 'cell5', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL5)' },  // 67
+  { name: 'cell8', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL8)' },  // 68
+  { name: 'cell16', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL16)' },  // 69
+  { name: 'cell24', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL24)' },  // 70
+  { name: 'cell120', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL120)' },  // 71
+  { name: 'cell600', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL600)' },  // 72
+  { name: 'hopf', kind: 'surface', cam: 3.4, de: 'fdHopf(pos)' },  // 73
+  { name: 'clifford', kind: 'surface', cam: 3.4, de: 'fdClifford(pos)' },  // 74
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

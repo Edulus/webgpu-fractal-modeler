@@ -392,7 +392,7 @@
       top: 16px;
       left: 16px;
       z-index: 10;
-      max-width: 320px;
+      max-width: 380px;
       padding: 12px 14px;
       border-radius: 12px;
       background: rgba(60, 20, 20, 0.7);
@@ -402,6 +402,9 @@
       display: none;
     }
     #fallback-note.show { display: block; }
+    #fallback-note ul { margin: 8px 0; padding-left: 18px; }
+    #fallback-note li + li { margin-top: 6px; }
+    #fallback-note code { font-size: 11px; opacity: 0.75; overflow-wrap: anywhere; }
 
     #panel .hidden { display: none; }
 
@@ -666,6 +669,18 @@
           <option value="metaballs">Metaballs</option>
           <option value="superquadric">Superquadric</option>
         </optgroup>
+        <optgroup label="Regular 4D polytopes" data-family="Higher dimensions">
+          <option value="cell8">Tesseract (8-cell)</option>
+          <option value="cell24">24-cell</option>
+          <option value="cell120">120-cell</option>
+          <option value="cell600">600-cell</option>
+          <option value="cell16">16-cell</option>
+          <option value="cell5">5-cell (4D simplex)</option>
+        </optgroup>
+        <optgroup label="On the 3-sphere" data-family="Higher dimensions">
+          <option value="hopf">Hopf fibration</option>
+          <option value="clifford">Clifford torus</option>
+        </optgroup>
         <optgroup label="Stellated and star polyhedra" data-family="Polyhedra">
           <option value="envoct">Stella octangula</option>
           <option value="envdodec">Small stellated dodecahedron</option>
@@ -818,8 +833,9 @@
 
   <!-- Fallback banner (shown if WebGPU is unavailable) -->
   <div id="fallback-note">
-    <strong>WebGPU unavailable.</strong>
-    Showing the static CSS gradient fallback. Try a recent Chrome/Edge, Safari 26+, or Firefox with WebGPU enabled.
+    <strong></strong>
+    <ul></ul>
+    <code></code>
   </div>
 
   <script type="module">
@@ -829,6 +845,7 @@
     import { TOUR_STEPS, STEP_MS, tourStateAt, bootPhaseAt } from './src/tour.js';
     import { paramsFor, effectiveRange } from './src/shape-params.js';
     import { HUD_NAMES } from './src/shapes.js';
+    import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
 
     const canvas = document.getElementById('bg');
@@ -1025,8 +1042,21 @@
       onUnsupported: (reason) => {
         console.warn('Fractal renderer unsupported:', reason);
         canvas.style.display = 'none';
+        const why = explainUnsupported(reason, {
+          hasGpu: !!navigator.gpu,
+          secure: window.isSecureContext,
+          platform: navigator.userAgentData?.platform || navigator.userAgent,
+          chromium: /Chrome\//.test(navigator.userAgent),
+        });
+        fallbackNote.querySelector('strong').textContent = why.title;
+        fallbackNote.querySelector('ul').replaceChildren(...why.steps.map((step) => {
+          const item = document.createElement('li');
+          item.textContent = step;
+          return item;
+        }));
+        fallbackNote.querySelector('code').textContent = why.reason;
         fallbackNote.classList.add('show');
-        hud.textContent = 'WebGPU unavailable';
+        hud.textContent = why.title;
         // There is nothing left to wait for, and nothing the tour is teaching
         // is reachable, so it comes down at once rather than teaching a panel
         // that will never do anything.
@@ -1369,6 +1399,22 @@
           'Spheres that merge smoothly as they approach, each one a field that adds to the others. Invented for computer graphics in 1982 to draw molecules.'],
         superquadric: ['Superquadric',
           'A sphere measured with different rules for distance: squarer around its waist, pinched towards its poles. Barr introduced the family in 1981 as building blocks for modelling.'],
+        cell8: ['Tesseract',
+          'The four-dimensional cube: eight cubes folded together so that every face is shared by two. Only its shadow fits in our space, and as it turns in 4D the inner cube swells, passes through the outer one and becomes it.'],
+        cell24: ['24-cell',
+          'Twenty-four octahedra, six at every corner. It is the one regular solid of four dimensions with no counterpart in any other, and it fills 4D space without gaps.'],
+        cell120: ['120-cell',
+          'One hundred and twenty dodecahedra closed up into a single shape with 600 corners and 1,200 edges: the dodecahedron\u2019s relative in four dimensions. All of its struts are the same length; only the projection makes them differ.'],
+        cell600: ['600-cell',
+          'Six hundred tetrahedra, twenty around every corner, in the four-dimensional relative of the icosahedron. Its 720 edges trace 72 perfect decagons.'],
+        cell16: ['16-cell',
+          'Sixteen tetrahedra: the octahedron carried up a dimension. Each of its eight corners is joined to every other except the one directly opposite.'],
+        cell5: ['5-cell',
+          'The simplest solid four dimensions allow: five corners, all the same distance apart, which is impossible for more than four in ours.'],
+        hopf: ['Hopf fibration',
+          'Heinz Hopf\u2019s discovery of 1931: the sphere of four-dimensional space separates completely into circles, no two of which touch and every two of which are linked. They gather into nested doughnuts, four of them drawn here.'],
+        clifford: ['Clifford torus',
+          'A doughnut with no curvature at all, which only four dimensions have room for. Every opening is really the same flat square; as it turns, inside and outside change places.'],
         lorenz: ['Lorenz attractor',
           'The original strange attractor: convection stripped down to three equations, and the reason weather cannot be forecast far ahead.'],
       };

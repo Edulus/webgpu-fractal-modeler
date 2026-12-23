@@ -154,7 +154,6 @@ step. That sets the cost of each remaining type.
 
 - Knots and links as tubes: trefoil, figure-eight, torus knots, Borromean rings.
 - Space-filling curves as tubes: 3D Hilbert curve.
-- Four-dimensional polytopes as projected edge tubes: tesseract, 24-cell, 120-cell, 600-cell.
 - The remaining compact regular hyperbolic honeycombs, {3,5,3} and {5,3,5}, which
   complete the set of four. Needs the honeycomb code extended to new groups.
 - Kepler–Poinsot completion: the great icosahedron (a stellation of the
@@ -238,3 +237,23 @@ All of these have since been rendered (see session 2).
   were edge-on to the opening view and have been turned.
 - Still open from the plan above: items 3 (metaballs and superquadric) and 4 (feel
   on a real phone), then the moderate tier.
+
+### Session 3: Higher dimensions
+
+A new family of eight, ids 67-74: the six regular 4D polytopes, the Hopf fibration
+and the Clifford torus (`src/polytopes.js`, `src/shaders/fourd.wgsl.js`).
+
+- All are measured as angles on the 3-sphere and brought to 3D by stereographic
+  projection, for which the nearest point of a ball is known exactly. Every
+  estimate is a true lower bound; `tools/polytopes.test.js` compares the polytopes
+  with every one of their edges by brute force.
+- The polytopes are generated from {p,q,r} alone. Points are folded by the four
+  mirrors of the symmetry group, so 1200 edges cost about as much as 10.
+- **4D spin** is a rate that the renderer integrates into **4D turn** (`rateOf` in
+  `shape-params.js`). A spinning shape never settles, so it is not accumulated;
+  with spin at 0 it is.
+- Parts passing the projection point swell to infinity and are cut by a viewing
+  ball. That is the geometry, not a fault.
+
+Next: knots and links, the easy surfaces (Lidinoid, Fischer-Koch S, Chmutov), then a
+mesh pipeline for Calabi-Yau, Boy's surface, the Klein bottle and Costa.
