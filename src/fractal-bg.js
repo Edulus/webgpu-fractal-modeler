@@ -13,6 +13,7 @@
 // No build step, no dependencies. Runs from file://. See README.md.
 
 import { GpuResources } from './gpu.js';
+import { rounds } from './clip.js';
 import { U, UNIFORM_FLOATS, GEOMETRY_SLOTS, YAW_WORLD_UP } from './uniforms.js';
 import { BLOOM_LEVELS } from './shaders/composite.wgsl.js';
 import { FRACTAL_IDS, SHAPES, KINDS, CAM_RADIUS, shapeKind } from './shapes.js';
@@ -961,7 +962,7 @@ export async function initFractalBackground(canvas, options = {}) {
   let paused = false;        // asked for; coming back to the tab does not undo it
 
   function updateRunning() {
-    const shouldRun = isVisible && isIntersecting && !paused && !state.disposed;
+    const shouldRun = isVisible && isIntersecting && !paused && !state.posing && !state.disposed;
     if (shouldRun) start();
     else stop();
   }
@@ -1131,49 +1132,102 @@ export async function initFractalBackground(canvas, options = {}) {
     return nowMs - state.lastInteract > ACCUM_IDLE_MS;
   }
 
-  // A picture of this moment as a PNG, pulse and all: held still, centred, and averaged over many samples.
+  // Holds the view still, centred, at no less than `rung`, while `work` draws it; then
+  // puts everything back as it was. Resolves to what `work` returns.
+  async function pose(rung, work) {
+    const { detailRung } = state, { yaw } = state.orbit, phases = [state.colorPhase, state.pulsePhase, state.paramPhase];
+    state.posing = true;
+    stop();
+    try {
+      // A GPU that is being spared gets no extra work.
+      if (state.load.relief === 1) applyRung(Math.max(detailRung, rung), 'picture');
+      return await work();
+    } finally {
+      state.posing = false;
+      state.orbit.yaw = yaw;
+      [state.colorPhase, state.pulsePhase, state.paramPhase] = phases;
+      if (!state.disposed && state.gpu) {
+        applyRung(detailRung, 'picture');
+        state.accumSamples = 0;
+        state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
+        renderFrame(performance.now());
+        updateRunning();
+      }
+    }
+  }
+  const nextFrame = () => new Promise((next) => { requestAnimationFrame(next); });
+  // Draws `samples` of one moment and averages them. False if the GPU was lost.
+  async function average(samples, until = Infinity) {
+    state.accumSamples = 0;
+    state.temporal.historyValid = false;
+    for (let drawn = false; ;) {
+      while (gpuReady()) {
+        drawn = renderFrame(performance.now()) || drawn;
+        if (drawn && (state.accumSamples >= samples || performance.now() > until)) return true;
+      }
+      await nextFrame();
+      if (state.disposed || !state.gpu) return false;
+    }
+  }
+
+  // A picture of this moment as a PNG, pulse and all, averaged over many samples.
   // The canvas shows it being made, so `cover`, a 2D canvas laid over it, is given the
   // view as it was. Resolves to a Blob, or null if there was nothing to draw.
   const PICTURE_SAMPLES = 48, PICTURE_MS = 6000;
   async function picture(cover) {
     if (state.posing || state.disposed || !state.gpu) return null;
     await state.gpu.shape(state.fractalType).ready;
-    const { running } = state;
-    stop();
-    if (!renderFrame(performance.now())) { if (running) updateRunning(); return null; }
+    if (state.posing || !renderFrame(performance.now())) return null;
     if (cover) {
       cover.width = canvas.width; cover.height = canvas.height;
       cover.getContext('2d').drawImage(canvas, 0, 0);
       cover.hidden = false;
     }
-    const rung = state.detailRung;
-    state.posing = true;
     try {
-      // A GPU that is being spared gets no extra work.
-      if (state.load.relief === 1) applyRung(Math.max(rung, PRESET_RUNG.high), 'picture');
-      state.accumSamples = 0;
-      state.temporal.historyValid = false;
-      const start = performance.now();
-      let drawn = false;
-      while (state.accumSamples < PICTURE_SAMPLES && performance.now() - start < PICTURE_MS) {
-        await new Promise((next) => { requestAnimationFrame(next); });
-        if (state.disposed || !state.gpu) return null;
-        if (gpuReady()) drawn = renderFrame(performance.now()) || drawn;
-      }
-      // Read back in the same task as a draw: a WebGPU canvas is blank after that.
-      if (!drawn || !renderFrame(performance.now())) return null;
-      return await new Promise((done) => { canvas.toBlob(done, 'image/png'); });
+      return await pose(PRESET_RUNG.high, async () => {
+        if (!await average(PICTURE_SAMPLES, performance.now() + PICTURE_MS)) return null;
+        // Read back in the same task as a draw: a WebGPU canvas is blank after that.
+        if (!renderFrame(performance.now())) return null;
+        return new Promise((done) => { canvas.toBlob(done, 'image/png'); });
+      });
     } finally {
-      state.posing = false;
-      if (!state.disposed && state.gpu) {
-        applyRung(rung, 'picture');
-        state.accumSamples = 0;
-        state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
-        renderFrame(performance.now());
-        if (running) updateRunning();
-      }
       if (cover) cover.hidden = true;
     }
+  }
+
+  // Draws a clip that starts from this moment and comes back to it: one turn of the
+  // shape, with the colours, the pulse and any change of shape each coming round a whole
+  // number of times. onFrame(k, total) is called with frame k on the canvas, and must
+  // copy it before awaiting. Resolves to whether it got to the end.
+  async function film({ seconds, fps, onFrame, signal }) {
+    if (state.posing || state.disposed || !state.gpu) return false;
+    await state.gpu.shape(state.fractalType).ready;
+    if (state.posing) return false;
+    const total = seconds * fps, { yaw, dyaw } = state.orbit, way = dyaw < 0 ? -1 : 1;
+    const { colorPhase, pulsePhase, paramPhase } = state;
+    const shifts = rounds(state.colorCycle, seconds), waves = rounds(state.pulse, seconds), changes = rounds(paramRate(), seconds);
+    // A palette made of waves of different lengths does not repeat: it goes out and back.
+    const repeats = state.paletteRamp || state.palette.c.every((c) => Number.isInteger(c));
+    const moment = (t) => {
+      state.orbit.yaw = yaw + way * 2 * Math.PI * t;
+      state.colorPhase = colorPhase + shifts * (repeats ? t : (1 - Math.cos(2 * Math.PI * t)) / 2);
+      state.pulsePhase = (pulsePhase + waves * t) % 1;
+      state.paramPhase = (paramPhase + changes * t) % 1;
+    };
+    return pose(PRESET_RUNG.medium, async () => {
+      // Time a few samples, to see how many each frame can have.
+      const start = performance.now();
+      if (!await average(6)) return false;
+      const samples = Math.max(1, Math.min(4, Math.floor(90 / ((performance.now() - start) / 6))));
+      for (let k = 0; k < total; k++) {
+        if (signal?.aborted) return false;
+        moment(k / total);
+        if (!await average(samples)) return false;
+        await onFrame(k, total);
+        await nextFrame();
+      }
+      return true;
+    });
   }
 
   function resetAccum() {
@@ -1688,6 +1742,7 @@ export async function initFractalBackground(canvas, options = {}) {
       if (!state.running && state.gpu) renderFrame(performance.now());
     },
     picture,
+    film,
     // Compile a shape's shaders ahead of time, so that switching to it is quick.
     prepareFractal(name) { if (state.gpu && name in FRACTAL_IDS) state.gpu.shape(FRACTAL_IDS[name]).ready.catch(() => {}); },
     setFractal(name) {
