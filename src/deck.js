@@ -35,6 +35,8 @@ export function createDeck(items, first, random = Math.random, makeRound = () =>
     get size() { return items.length; },
     next() { deal(); at++; return order[at]; },
     previous() { if (at > 0) at--; return order[at]; },
+    // Swap the current one for the next, as if it had never come up.
+    swap() { deal(); order.splice(at, 1); return order[at]; },
   };
 }
 

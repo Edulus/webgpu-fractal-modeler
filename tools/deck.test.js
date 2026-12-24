@@ -23,6 +23,8 @@ let back = true;
 for (let i = 3 * n - 2; i >= 0; i--) back &&= deck.previous() === seen[i];
 ok(back && !deck.hasPrevious && deck.previous() === 'gyroid', 'previous retraces the exact path and stops at the start');
 ok(deck.next() === seen[1], 'and next goes forward along it again');
+const s = createDeck(['a', 'b', 'c', 'd'], 'a', random); s.next(); const old = s.current, coming = s.upcoming;
+ok(s.swap() === coming && s.current !== old && s.previous() === 'a' && s.next() === coming, 'swapping one leaves the way back intact');
 let joins = true;
 for (let i = 0; i < 300; i++) { const d = createDeck(['a', 'b'], 'a', random); let last = d.current; for (let k = 0; k < 6; k++) { joins &&= d.next() !== last; last = d.current; } }
 ok(joins, 'the smallest deck still alternates');
