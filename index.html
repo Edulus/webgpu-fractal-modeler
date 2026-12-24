@@ -548,7 +548,9 @@
     #discover footer + footer button { flex: 1; padding: 6px 4px; font-size: 12px; color: var(--muted); }
     #discover footer + footer button.on { border-color: var(--accent); color: var(--fg); }
     /* Time left before auto-play moves on. */
-    #discover-timer { position: absolute; left: 14px; right: 14px; top: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+    #discover-progress { position: absolute; left: 14px; right: 14px; top: -2px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.22); }
+    #discover-progress[hidden] { display: none; }
+    #discover-timer { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
     #discover h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; }
     /* The card grows upwards, so the buttons stay put under the pointer. */
     #discover p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -940,7 +942,7 @@
   <!-- Discover: one shape after another, in random order. Takes the place of the panel
        and the hints while it is open. -->
   <section id="discover" aria-label="Discover shapes" hidden>
-    <div id="discover-timer"></div>
+    <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
     <header><span id="discover-kind"></span><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><i></i><span></span>
@@ -1815,6 +1817,7 @@
           playing = on;
           part('play').textContent = on ? '❚❚ Pause' : '▶ Auto-play';
           part('play').classList.toggle('on', on);
+          part('progress').hidden = !on;
           restartTimer();
         };
         // Someone turning the shape is looking at it: give them the full time again.
