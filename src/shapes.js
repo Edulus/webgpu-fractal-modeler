@@ -132,6 +132,10 @@ export const SHAPES = [
   { name: 'costa', kind: 'mesh', cam: 3.5 },  // 88
   { name: 'calabiyau', kind: 'mesh', cam: 3.7 },  // 89
   { name: 'supershape', kind: 'mesh', cam: 3.2 },  // 90
+  { name: 'harmonic', kind: 'mesh', cam: 3.2 },  // 91
+  { name: 'hyperboloidone', kind: 'mesh', cam: 3.4 },  // 92
+  { name: 'hyperboloidtwo', kind: 'mesh', cam: 3.4 },  // 93
+  { name: 'tanglecube', kind: 'mesh', cam: 3.4 },  // 94
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

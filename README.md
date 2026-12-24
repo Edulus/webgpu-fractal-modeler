@@ -30,7 +30,7 @@ mathematicians named there.
 
 ## Included models
 
-91 shapes in eight families, chosen in the demo with a Family → Type → Shape
+95 shapes in eight families, chosen in the demo with a Family → Type → Shape
 picker. The full table, how shapes are registered, and what comes next are in
 [docs/SHAPE_CATALOG.md](docs/SHAPE_CATALOG.md).
 
@@ -50,7 +50,7 @@ picker. The full table, how shapes are registered, and what comes next are in
   cubic, Kummer quartic, Chmutov); ruled surfaces as string models; horn and spindle tori,
   linked tori, a genus-two surface; the Klein bottle, Boy's surface and Costa's
   surface; a superquadric,
-  a supertoroid and a supershape.
+  supertoroid, superhyperboloids, supershape, spherical harmonics and a tanglecube.
 - **Polyhedra** — stella octangula and the small stellated, great, and great
   stellated dodecahedra; compounds of five tetrahedra and five cubes.
 - **Curves and dynamics** — nine strange attractors: Aizawa, Lorenz, Rössler,

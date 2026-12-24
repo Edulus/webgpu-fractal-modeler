@@ -1,7 +1,7 @@
 // The surfaces drawn as triangles: are they the surfaces they claim to be?
 import {
   buildMesh, meshKey, kleinPoint, boyPoint, costaPoint, calabiPoint, VERTEX_FLOATS,
-  superPoint, supershapePoint,
+  superPoint, supershapePoint, hyperPoint, harmonic, tangle, tangleScale,
 } from '../src/meshes.js';
 import { meshWGSL, MESH_STYLES } from '../src/shaders/mesh.wgsl.js';
 import { SHAPES } from '../src/shapes.js';
@@ -94,7 +94,62 @@ ok(worst(300, () => {
   const back = [q[0] * cos(turn) + q[2] * sin(turn), q[1], q[2] * cos(turn) - q[0] * sin(turn)];
   return dist(back, p) / hypot(...p);
 }) < 1e-6, 'supershape: closes up, and repeats once for each point');
-for (const name of ['superquadric', 'supertoroid', 'supershape']) {
+{
+  let residual = 0, normal = 0;
+  const norm = (a, b, e) => { const m = max(abs(a), abs(b)); return m && m * ((abs(a) / m) ** (2 / e) + (abs(b) / m) ** (2 / e)) ** (e / 2); };
+  for (let i = 0; i < 3000; i++) {
+    const e1 = 0.1 + 2.9 * random(), e2 = 0.1 + 2.9 * random(), sheets = 1 + i % 2, size = 0.4 + 3 * random(), s = random(), t = 0.05 + 0.9 * random();
+    const { p, n } = hyperPoint(e1, e2, sheets, size, s, t), ring = norm(p[0], p[2], e2);
+    const [big, small] = sheets === 1 ? [ring, abs(p[1])] : [abs(p[1]), ring];
+    residual = max(residual, abs(norm(1, small, e1) / big - 1));
+    if (abs(s * 8 - Math.round(s * 8)) < 0.02) continue;
+    for (const [ds, dt] of [[1e-6, 0], [0, 1e-6]]) {
+      const d = hyperPoint(e1, e2, sheets, size, s + ds, t + dt).p.map((v, k) => v - p[k]);
+      if (hypot(...d) > 1e-9) normal = max(normal, abs(dot(d, n)) / hypot(...d));
+    }
+  }
+  ok(residual < 1e-9 && normal < 1e-2, `superhyperboloids: on their equations, with true normals (${normal.toExponential(1)})`);
+
+  // Harmonic: Laplacian of r^l Y is zero, which only the right polynomials satisfy.
+  let laplace = 0;
+  for (let l = 1; l <= 9; l++) for (let m = 0; m <= l; m++) {
+    const solid = (p) => { const r = hypot(...p); return r ** l * harmonic(l, m, p.map((c) => c / r)); };
+    const p = [0.4 + random(), 0.3 + random(), 0.5 + random()], h = 1e-3;
+    let sum = 0, scale = 1e-3;
+    for (let k = 0; k < 3; k++) {
+      const at = (d) => solid(p.map((c, i) => (i === k ? c + d : c))), second = (at(h) + at(-h) - 2 * at(0)) / (h * h);
+      sum += second; scale += abs(second);
+    }
+    laplace = max(laplace, abs(sum) / scale);
+  }
+  ok(laplace < 1e-3, `spherical harmonics: every one offered is harmonic (${laplace.toExponential(1)})`);
+
+  // Tanglecube: on its equation, closed, and with the right number of handles.
+  const { cos: c, sin: s } = Math, up = ([x, y, z]) => [x * c(0.45) - y * s(0.45), x * s(0.45) + y * c(0.45), z];
+  for (const [openness, euler, what] of [[-5, 2, 'closed'], [11.8, -8, 'a frame with five holes'], [15, 16, 'eight blobs']]) {
+    const { vertices: v, indices } = buildMesh('tanglecube', { openness });
+    const id = new Map(), same = [];
+    let off = 0;
+    for (let i = 0; i < v.length; i += VERTEX_FLOATS) {
+      const p = up([v[i], v[i + 1], v[i + 2]]).map((x) => x / tangleScale(openness));
+      off = max(off, abs(tangle(openness, p)));
+      const key = p.map((x) => Math.round(x * 5e4)).join();
+      if (!id.has(key)) id.set(key, id.size);
+      same.push(id.get(key));
+    }
+    const edges = new Map(), used = new Set();
+    let faces = 0;
+    for (let k = 0; k < indices.length; k += 3) {
+      const t = [0, 1, 2].map((q) => same[indices[k + q]]);
+      if (new Set(t).size < 3) continue;
+      faces++;
+      t.forEach((a, q) => { used.add(a); const b = t[(q + 1) % 3], e = `${Math.min(a, b)}_${max(a, b)}`; edges.set(e, (edges.get(e) ?? 0) + 1); });
+    }
+    const got = used.size - edges.size + faces;
+    ok(off < 1e-3 && got === euler && [...edges.values()].every((n) => n === 2), `tanglecube at ${openness}: ${what}, watertight (Euler ${got})`);
+  }
+}
+for (const name of ['superquadric', 'supertoroid', 'supershape', 'harmonic', 'hyperboloidone', 'hyperboloidtwo', 'tanglecube']) {
   const list = paramsFor(name).filter((p) => p.key !== 'windows'), base = defaultsFor(name);
   let bad = 0, wide = 0;
   for (let c = 0; c < 2 ** list.length; c++) {
@@ -109,7 +164,7 @@ for (const name of ['superquadric', 'supertoroid', 'supershape']) {
     }
   }
   ok(bad === 0 && wide < 2, `${name}: sound with every slider at either end (reaches ${wide.toFixed(2)})`);
-  ok(list.every((p) => meshKey(name, base) !== meshKey(name, { ...base, [p.key]: p.min })), `${name}: every slider rebuilds the mesh`);
+  ok(list.every((p) => meshKey(name, base) !== meshKey(name, { ...base, [p.key]: base[p.key] === p.min ? p.max : p.min })), `${name}: every slider rebuilds the mesh`);
 }
 
 // ---- What is handed to the GPU ---------------------------------------------------

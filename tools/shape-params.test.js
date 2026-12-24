@@ -138,7 +138,7 @@ for (const shape of shapes) {
     // threshold -- has to point at a parameter that exists. A typo here would
     // read as an unconstrained control rather than as an error.
     const rel = p.constraint.rel || {};
-    const other = rel.below ?? rel.unless?.param;
+    const other = rel.below ?? rel.atMost ?? rel.unless?.param;
     ok(paramsFor(shape).some((q) => q.key === other),
        `${shape}.${p.key}: its relation names a real sibling parameter (${other})`);
     if (rel.locksTo !== undefined) {
@@ -157,6 +157,10 @@ ok(boxed.minRadius < boxed.fixedRadius,
    `minRadius is clamped below fixedRadius (asked 1.8 against 1.0, got ${boxed.minRadius})`);
 const boxed2 = clampParams('mandelbox', { boxScale: -1.85, minRadius: 1.0, fixedRadius: 1.0 });
 ok(boxed2.minRadius < boxed2.fixedRadius, 'equality is excluded too, not just greater-than');
+
+// The inclusive form: equal is allowed, more is not.
+ok(clampParams('harmonic', { degree: 4, order: 7 }).order === 4 && clampParams('harmonic', { degree: 4, order: 4 }).order === 4
+   && effectiveRange('harmonic', 'order', { degree: 4 }).max === 4, 'a harmonic\'s order may reach its degree but not pass it');
 
 // And the shader must not simply trust the value it is handed.
 ok(/let minR = min\(shapeParam\(1u\), fixedR - 0\.01\);/.test(shader),

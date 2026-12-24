@@ -46,7 +46,7 @@ JavaScript it still works as one grouped list.
 | | One-sided surfaces | Klein bottle, Boy's surface |
 | | Minimal surfaces | Costa's surface |
 | | Tori and higher genus | Horn torus, Spindle torus, Linked tori (Hopf link), Genus-two surface |
-| | Superquadrics and supershapes | Superquadric, Supertoroid, Supershape |
+| | Superquadrics and supershapes | Superquadric, Supertoroid, Superhyperboloids of one and two sheets, Supershape, Spherical harmonics, Tanglecube |
 | **Polyhedra** | Stellated and star polyhedra | Stella octangula, Small stellated dodecahedron, Great dodecahedron, Great stellated dodecahedron |
 | | Compounds | Compound of five tetrahedra, Compound of five cubes |
 | **Curves and dynamics** | Strange attractors | Aizawa, Lorenz, Rössler, Thomas, Halvorsen, Dadras, Chen, Sprott (case B), Rabinovich–Fabrikant |
@@ -324,5 +324,16 @@ Metaballs are gone. The **superquadric** (66) is now a mesh with sliders, joined
 - Grid lines are placed on the corners and creases, which would otherwise look jagged.
 - Superquadric normals come from the formula; the supershape's are measured.
 
-Next in the same family: superhyperboloids of one and two sheets, spherical harmonics
-and the tanglecube.
+### Session 9: harmonics, hyperboloids and the tanglecube
+
+Four more meshes, ids 91-94, with sliders throughout.
+
+- **Spherical harmonics**: degree, order and body. Grid lines sit on the circles where
+  the wave is zero, so the lobes part cleanly. The test confirms each is harmonic.
+- **Superhyperboloids** of one and two sheets share the superquadric's exponents.
+- **Tanglecube** is the first mesh made from an equation: one eighth is cut into
+  tetrahedra and mirrored (`mirroredSurface` in `meshes.js`, usable for any function
+  unchanged by flipping the axes). The test counts its handles.
+- A mesh with no natural grid can give a third grid coordinate, and its windows are cut
+  from a lattice in space.
+- `rel.atMost` lets one slider be limited by another, equality allowed.
