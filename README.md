@@ -397,7 +397,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with *Pulse* at 3 of 5 (a pulse already set is kept). Closing the card keeps the palette and puts both back. Tapping the strip of colours on the card changes it for another. Opening Discover counts as asking for motion, so it runs even where the system asks for less; the rest of the page does not.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
 - ***Controls*** on the card opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
-- **Save a picture** and **Share a link**, on the card and under *View* in the panel. A picture is held still, centred and averaged over 48 samples (`picture()`). A link holds the shape, its palette or colours, and any slider that has been moved (`src/link.js`).
+- **Take a picture** and **Share a link**, on the card and under *View* in the panel. A picture is of the very moment the camera was tapped, centred and averaged over 48 samples (`picture()`); it is shown first, to save or discard, while everything waits. A link holds the shape, its palette or colours, and any slider that has been moved (`src/link.js`).
 - **Favourites:** the heart marks a shape, and *Favourites* shows only those, in random order. They are kept in the browser (`src/favourites.js`).
 
 ## Built-in palettes and the pulse
