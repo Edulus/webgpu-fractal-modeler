@@ -568,6 +568,13 @@
     }
     #discover button:hover:enabled { border-color: var(--accent); }
     #discover button:disabled { opacity: 0.35; cursor: default; }
+    #discover #discover-save, #discover #discover-share { flex: none; padding: 5px; border: none; background: none; line-height: 0; }
+    #discover header svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #discover header { gap: 6px; }
+    #picture-cover { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+    #picture-cover[hidden] { display: none; }
+    #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 13; max-width: calc(100vw - 40px); padding: 9px 16px; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); backdrop-filter: blur(10px); color: var(--fg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+    #toast.show { opacity: 1; }
     #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
     #discover #discover-heart.on { color: #ff6b8b; }
     #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
@@ -907,6 +914,10 @@
       </div>
       <button id="btn-fly">Fly through</button>
       <button id="btn-reset">Reset view</button>
+      <div class="row">
+        <button id="btn-save">Save picture</button>
+        <button id="btn-share">Share link</button>
+      </div>
     </details>
 
     <details id="img-io">
@@ -942,9 +953,11 @@
 
   <!-- Discover: one shape after another, in random order. Takes the place of the panel
        and the hints while it is open. -->
+  <canvas id="picture-cover" aria-hidden="true" hidden></canvas>
+  <div id="toast" role="status"></div>
   <section id="discover" aria-label="Discover shapes" hidden>
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
-    <header><span id="discover-kind"></span><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
+    <header><span id="discover-kind"></span><button id="discover-save" aria-label="Save a picture" title="Save a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 11 12 15.2 16.5 11M5 17v3.5h14V17"/></svg></button><button id="discover-share" aria-label="Share a link to this shape" title="Share a link to this shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M5 11v9h14v-9"/></svg></button><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><button id="discover-recolor" title="Change to another palette"><i></i><span></span></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
@@ -997,6 +1010,7 @@
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
     import { createDeck, createFavouringDeck } from './src/deck.js';
+    import { makeLink, readLink } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
 
     const canvas = document.getElementById('bg');
@@ -1173,8 +1187,12 @@
 
     let handle = null;
 
+    // What a shared link asks for.
+    const asked = readLink(location.search);
+    if (asked.shape) document.getElementById('sel-fractal').value = asked.shape;
+
     handle = await initFractalBackground(canvas, {
-      fractal: 'mandelbulb',
+      fractal: asked.shape ?? 'mandelbulb',
       palette: 'aurora',
       quality: 'auto',
       // The explorer asks the machine for everything it has; the library's
@@ -1787,6 +1805,56 @@
       btnReset.addEventListener('click', () => handle.resetView());
       syncModeUI();
 
+      if (asked.colors) {
+        selPalette.value = '';
+        markStrip();
+        applyColors(asked.colors, 'Shared palette', false);
+      } else if (asked.palette) {
+        choosePalette(asked.palette);
+      }
+
+      // ---- Saving a picture, and sharing a link -----------------------------
+      const toastBox = document.getElementById('toast');
+      let toastTimer = 0;
+      const toast = (text, stays = false) => {
+        clearTimeout(toastTimer);
+        toastBox.textContent = text;
+        toastBox.classList.add('show');
+        if (!stays) toastTimer = setTimeout(() => toastBox.classList.remove('show'), 2600);
+      };
+      const shapeNow = () => document.getElementById('sel-fractal').value;
+      let saving = false;
+      const savePicture = async () => {
+        if (saving) return;
+        saving = true;
+        toast('Taking the picture…', true);
+        // Named before the wait: auto-play may have moved on by the end of it.
+        const name = `${shapeNow()}-${selPalette.value.replace(/^saved:/, '') || 'palette'}`.replace(/[^\w-]+/g, '-');
+        try {
+          const blob = await handle.picture(document.getElementById('picture-cover'));
+          if (!blob) throw new Error('nothing drawn');
+          const url = URL.createObjectURL(blob);
+          Object.assign(document.createElement('a'), { href: url, download: `${name}.png` }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          toast('Picture saved to your downloads');
+        } catch (error) {
+          console.warn('Picture failed:', error);
+          toast('The picture could not be taken. Try again.');
+        }
+        saving = false;
+      };
+      const shareLink = async () => {
+        const own = !selPalette.value || selPalette.value.startsWith('saved:');
+        const url = makeLink(location.href, { shape: shapeNow(), palette: selPalette.value, colors: own ? loaded : null, params: handle.info.shapeParams });
+        // Phones have a share sheet; elsewhere the link is copied.
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+          try { await navigator.share({ title: NOTES[shapeNow()][0], url }); return; } catch (error) { if (error.name === 'AbortError') return; }
+        }
+        try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (_) { prompt('Copy this link:', url); }
+      };
+      document.getElementById('btn-save').addEventListener('click', savePicture);
+      document.getElementById('btn-share').addEventListener('click', shareLink);
+
       // ---- Discover ---------------------------------------------------------
       {
         const card = document.getElementById('discover');
@@ -1972,6 +2040,9 @@
         part('close').addEventListener('click', () => setOpen(false));
         // Another palette on the same shape, without touching the clock. One loaded but not
         // saved stays in the deck, so that Previous can bring it back.
+        // The clock waits for the picture.
+        part('save').addEventListener('click', async () => { timer?.pause(); await savePicture(); timer?.play(); });
+        part('share').addEventListener('click', shareLink);
         part('recolor').addEventListener('click', () => { stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
           setOpen(false);
@@ -2064,6 +2135,8 @@
         // shape rather than to the panel.
         const selShape = document.getElementById('sel-fractal');
         selShape.addEventListener('change', () => buildShapeParams(selShape.value));
+        // Twice, since one slider can hold another back.
+        for (const [key, value] of [0, 1].flatMap(() => Object.entries(asked.params ?? {}))) handle.setShapeParam(key, value);
         buildShapeParams(selShape.value);
       }
 

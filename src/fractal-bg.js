@@ -169,6 +169,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // input parallax
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
+    posing: false,        // held still for picture()
     turnAsked: false,     // turning was asked for by the viewer, so reduced motion does not stop it
     turnRate: 0,          // the orbit view keeps turning at least this fast, radians/s
     autoOrbit: true,      // whether the ambient view's camera drifts
@@ -406,7 +407,7 @@ export async function initFractalBackground(canvas, options = {}) {
       // While a pointer is down, direct manipulation owns the target angles.
       // Momentum begins only after release, so the object does not run away under
       // the user's finger or mouse while a throw velocity is being sampled.
-      if (state.pointers.size === 0) {
+      if (state.pointers.size === 0 && !state.posing) {
         const dt = Math.min(state.frameDt / 1000, 0.1);
         // Reduced-motion suppresses automatic animation, but a flick is direct,
         // intentional input. Once the user throws the shape, honour that motion
@@ -418,8 +419,10 @@ export async function initFractalBackground(canvas, options = {}) {
         o.tyaw += o.vyaw * dt;
         o.tpitch += o.vpitch * dt;
       }
-      o.yaw += (o.tyaw - o.yaw) * 0.18;
-      o.pitch += (o.tpitch - o.pitch) * 0.18;
+      if (!state.posing) {
+        o.yaw += (o.tyaw - o.yaw) * 0.18;
+        o.pitch += (o.tpitch - o.pitch) * 0.18;
+      }
 
       // Pitch is deliberately unbounded. The pole-safe basis keeps camera roll
       // continuous at +/-PI/2, so a vertical throw can make complete revolutions
@@ -477,7 +480,7 @@ export async function initFractalBackground(canvas, options = {}) {
     d[U.resolution + 1] = targets.height;
     d[U.time] = rm ? 1.7 : t;
     d[U.fov] = FOV;
-    d[U.viewShift] = state.viewShift;
+    d[U.viewShift] = state.posing ? 0 : state.viewShift;
     d.set(state.lastCamPos, U.camPos);
     d.set(state.lastCamTarget, U.camTarget);
     d[U.yaw] = yaw;
@@ -513,7 +516,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // colour keep moving while geometry is frozen for accumulation.
     d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit) ? state.colorPhase : 0;
     d[U.pulsePhase] = state.pulsePhase;
-    d[U.pulseStrength] = state.pulse > 0 ? 1 : 0;
+    d[U.pulseStrength] = state.pulse > 0 && !state.posing ? 1 : 0;
     d.set([image.exposure, image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
@@ -1114,6 +1117,7 @@ export async function initFractalBackground(canvas, options = {}) {
   }
 
   function accumulating(nowMs) {
+    if (state.posing) return true;
     if (state.fractalType === FRACTAL_IDS.cosmicweb) return false;
     if (paramRate() !== 0 && !reducedMotion()) return false;
     if (!state.accumOn || !state.controls) return false;
@@ -1124,6 +1128,51 @@ export async function initFractalBackground(canvas, options = {}) {
     // until it is stopped, and stopping it is what lets the image converge.
     if (orbitDrifting()) return false;
     return nowMs - state.lastInteract > ACCUM_IDLE_MS;
+  }
+
+  // A picture of the view as a PNG: held still, centred, and averaged over many samples.
+  // The canvas shows it being made, so `cover`, a 2D canvas laid over it, is given the
+  // view as it was. Resolves to a Blob, or null if there was nothing to draw.
+  const PICTURE_SAMPLES = 48, PICTURE_MS = 6000;
+  async function picture(cover) {
+    if (state.posing || state.disposed || !state.gpu) return null;
+    await state.gpu.shape(state.fractalType).ready;
+    const { running } = state;
+    stop();
+    if (!renderFrame(performance.now())) { if (running) updateRunning(); return null; }
+    if (cover) {
+      cover.width = canvas.width; cover.height = canvas.height;
+      cover.getContext('2d').drawImage(canvas, 0, 0);
+      cover.hidden = false;
+    }
+    const rung = state.detailRung;
+    state.posing = true;
+    try {
+      // A GPU that is being spared gets no extra work.
+      if (state.load.relief === 1) applyRung(Math.max(rung, PRESET_RUNG.high), 'picture');
+      state.accumSamples = 0;
+      state.temporal.historyValid = false;
+      const start = performance.now();
+      let drawn = false;
+      while (state.accumSamples < PICTURE_SAMPLES && performance.now() - start < PICTURE_MS) {
+        await new Promise((next) => { requestAnimationFrame(next); });
+        if (state.disposed || !state.gpu) return null;
+        if (gpuReady()) drawn = renderFrame(performance.now()) || drawn;
+      }
+      // Read back in the same task as a draw: a WebGPU canvas is blank after that.
+      if (!drawn || !renderFrame(performance.now())) return null;
+      return await new Promise((done) => { canvas.toBlob(done, 'image/png'); });
+    } finally {
+      state.posing = false;
+      if (!state.disposed && state.gpu) {
+        applyRung(rung, 'picture');
+        state.accumSamples = 0;
+        state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
+        renderFrame(performance.now());
+        if (running) updateRunning();
+      }
+      if (cover) cover.hidden = true;
+    }
   }
 
   function resetAccum() {
@@ -1637,6 +1686,7 @@ export async function initFractalBackground(canvas, options = {}) {
       state.accumSamples = 0;
       if (!state.running && state.gpu) renderFrame(performance.now());
     },
+    picture,
     // Compile a shape's shaders ahead of time, so that switching to it is quick.
     prepareFractal(name) { if (state.gpu && name in FRACTAL_IDS) state.gpu.shape(FRACTAL_IDS[name]).ready.catch(() => {}); },
     setFractal(name) {

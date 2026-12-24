@@ -73,6 +73,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── palette-io.js             palette import and persistence (pure)
 │   ├── deck.js                   Discover's shuffled order, with a way back (pure)
 │   ├── favourites.js             shapes marked with a heart, kept in the browser (pure)
+│   ├── link.js                   a shape and its colours as a web address (pure)
 │   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
 │   ├── quality.js                adaptive-quality governor (pure, no WebGPU)
 │   ├── tour.js                   boot-tour steps and timing (pure, no DOM)
@@ -103,6 +104,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── camera.test.js            camera unit tests (node tools/camera.test.js)
 │   ├── deck.test.js              Discover shows everything once and can go back
 │   ├── favourites.test.js        favourites last between visits, storage or not
+│   ├── link.test.js              shared links bring everything back, and only that
 │   ├── palette.test.js           palette import/persistence unit tests
 │   ├── recovery.test.js          GPU device-loss recovery decisions
 │   ├── colorcycle.test.js        palette-cycle and image-control arithmetic
@@ -318,6 +320,7 @@ Recommended canvas CSS:
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
 | `setControls(bool)` | Enable orbit and zoom controls independently. |
+| `picture(cover)` | A PNG `Blob` of the view, held still, centred and averaged. `cover`, an optional 2D canvas, shows the view as it was meanwhile. |
 | `setTurn(rate, asked)` | Keep the orbit view turning at `rate` radians a second or more. A drag sets the direction; `freezeView()` stops it until the next call. Under reduced motion it turns only if `asked`, meaning the viewer requested it. |
 | `setAutoOrbit(bool)` | Hold or resume the ambient view's camera drift. |
 | `setZoom(n)` / `zoomBy(f)` | Set or multiply camera distance; zooming in re-pins the pivot onto the surface. |
@@ -393,6 +396,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with *Pulse* at 3 of 5 (a pulse already set is kept). Closing the card keeps the palette and puts both back. Tapping the palette's name on the card changes it for another. Opening Discover counts as asking for motion, so it runs even where the system asks for less; the rest of the page does not.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
 - **The card names the palette in use**, and *Controls* opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
+- **Save a picture** and **Share a link**, on the card and under *View* in the panel. A picture is held still, centred and averaged over 48 samples (`picture()`). A link holds the shape, its palette or colours, and any slider that has been moved (`src/link.js`).
 - **Favourites:** the heart marks a shape, and *Favourites* shows only those, in random order. They are kept in the browser (`src/favourites.js`).
 
 ## Built-in palettes and the pulse
