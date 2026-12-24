@@ -1230,7 +1230,10 @@
     // the pose that is already set up rather than cutting to a canned one, so
     // there is no jump; doing it here rather than after the first frame means
     // no frame is ever shown in a mode the page does not offer.
+    // Shapes are never quite still: about 4 degrees a second, twice that in Discover.
+    const TURN = 0.07, DISCOVER_TURN = 0.14;
     if (handle) handle.setExplorer(true);
+    handle?.setTurn(TURN);
 
     bootPhaseLocked = true;
     bootPhase.textContent = 'Drawing the first frame…';
@@ -1802,13 +1805,14 @@
         const restartTimer = () => {
           timer?.cancel();
           timer = null;
+          due = false;
           if (!playing) return;
           const shown = deck.current;
           // Counted from when the shape is up, so a slow one still gets its time.
           const start = () => {
             if (!playing || timer || deck.current !== shown) return;
             timer = part('timer').animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], PLAY_MS);
-            timer.onfinish = () => step('next');
+            timer.onfinish = timeUp;
             if (document.hidden) timer.pause();
           };
           handle.whenReady().then(start, start);
@@ -1820,10 +1824,15 @@
           part('progress').hidden = !on;
           restartTimer();
         };
-        // Someone turning the shape is looking at it: give them the full time again.
-        canvas.addEventListener('pointerdown', () => timer?.pause());
-        for (const done of ['pointerup', 'pointercancel']) addEventListener(done, () => { if (timer?.playState === 'paused') restartTimer(); });
-        canvas.addEventListener('wheel', () => { if (timer) restartTimer(); }, { passive: true });
+        // Turning the shape does not hold up the clock. If time runs out in the middle of
+        // a drag, the change waits for the release.
+        let held = false, due = false;
+        const timeUp = () => { if (held) due = true; else step('next'); };
+        canvas.addEventListener('pointerdown', () => { held = true; });
+        for (const done of ['pointerup', 'pointercancel']) addEventListener(done, (e) => {
+          held = e.pointerType === 'touch' && !e.isPrimary && held;
+          if (due && !held) { due = false; if (playing) step('next'); }
+        });
         document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else timer?.play(); });
 
         // ---- Colours: a new palette with each shape, shifting at full speed.
@@ -1906,6 +1915,7 @@
           else deck[way]();
           stepPalette(way);
           goToShape(deck.current);
+          handle.setTurn(DISCOVER_TURN);
           describe();
         };
         const showOnly = (on) => {
@@ -1927,12 +1937,14 @@
           if (!open) {
             setPlaying(false);
             makeRoom();
+            handle.setTurn(TURN);
             if (before) setMotion(before);
             document.getElementById('btn-discover').focus();
             return;
           }
           if (handle.info.fly) btnFly.click();
           // Someone who asked their system for less motion keeps their own setting.
+          handle.setTurn(DISCOVER_TURN);
           before = handle.info.reducedMotion ? null : [shift.value, pulse.value];
           // Full shift and a steady pulse, unless a pulse is already set.
           if (before) setMotion([shift.max, Number(pulse.value) || 3]);
