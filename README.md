@@ -330,7 +330,7 @@ Recommended canvas CSS:
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
 | `setControls(bool)` | Enable orbit and zoom controls independently. |
-| `film({ seconds, fps, onFrame, signal })` | Draw a clip that comes back to where it began, a frame at a time. |
+| `film({ seconds, fps, size, onFrame, signal })` | Draw a clip that comes back to where it began, a frame at a time, at `size` pixels whatever the screen's. Goes on if the GPU is lost and comes back. |
 | `picture(cover)` | A PNG `Blob` of the view, held still, centred and averaged. `cover`, an optional 2D canvas, shows the view as it was meanwhile. |
 | `setTurn(rate, asked)` | Keep the orbit view turning at `rate` radians a second or more. A drag sets the direction; `freezeView()` stops it until the next call. Under reduced motion it turns only if `asked`, meaning the viewer requested it. |
 | `setAutoOrbit(bool)` | Hold or resume the ambient view's camera drift. |

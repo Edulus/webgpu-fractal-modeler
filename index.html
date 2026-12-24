@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Complex Geometry Explorer</title>
   <meta name="description" content="Fly around 99 mesmerizing shapes, from fractals to strange attractors, live in your browser." />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="touch-icon.png" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Complex Geometry Explorer" />
   <meta property="og:description" content="Fly around 99 mesmerizing shapes, from fractals to strange attractors, live in your browser." />
@@ -1981,8 +1983,8 @@
         addEventListener('keydown', escape, true);
         document.body.classList.add('filming');
         filming.hidden = false;
-        let clip = null, failed = false;
-        try { clip = await recordClip(handle, canvas, { onProgress: progress, signal: stop.signal }); } catch (error) { failed = true; console.warn('Clip failed:', error); }
+        let clip = null, failed = null;
+        try { clip = await recordClip(handle, canvas, { onProgress: progress, signal: stop.signal }); } catch (error) { failed = error; console.warn('Clip failed:', error); }
         removeEventListener('keydown', escape, true);
         document.body.classList.remove('filming');
         filming.hidden = true;
@@ -2031,11 +2033,10 @@
           if (running) handle.resume();
           setTimeout(() => urls.forEach((url) => URL.revokeObjectURL(url)), 60000);
         } else if (failed || !stop.signal.aborted) {
-          toast('The video could not be made. Try again.');
+          toast(`The video could not be made: ${failed ? failed.message || failed.name : 'the graphics card stopped responding'}. Try again.`, false, 8000);
         }
         saving = false;
       };
-      document.getElementById('btn-clip').addEventListener('click', makeClip);
 
       const shareBox = document.getElementById('share');
       document.getElementById('share-close').addEventListener('click', () => shareBox.close());
@@ -2299,7 +2300,7 @@
         let waiting = false;
         const meanwhile = (task) => async () => { transitions.finish(); waiting = true; timer?.pause(); await task(); waiting = false; timer?.play(); };
         part('save').addEventListener('click', meanwhile(savePicture));
-        part('clip').addEventListener('click', meanwhile(makeClip));
+        for (const button of [part('clip'), document.getElementById('btn-clip')]) button.addEventListener('click', meanwhile(makeClip));
         part('share').addEventListener('click', meanwhile(shareLink));
         part('recolor').addEventListener('click', () => { transitions.finish(); stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
@@ -2311,6 +2312,7 @@
         part('previous').addEventListener('click', () => step('previous'));
         addEventListener('keydown', (e) => {
           if (e.target === transformSlider && e.key !== 'Escape') return;
+          if (document.body.classList.contains('filming')) return;
           if (card.hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
           const act = { ArrowRight: () => step('next'), ArrowLeft: () => step('previous'), Escape: () => setOpen(false) }[e.key];
           if (act) { e.preventDefault(); act(); }
