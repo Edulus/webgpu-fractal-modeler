@@ -202,7 +202,7 @@ The composite pass therefore reconstructs the bare backdrop for each pixel and t
 
 **Switching models carries the zoom as a ratio.** Each estimator lives at a different world scale, which is what the per-model orbit radius is for, so keeping the raw distance across a switch means arriving at a model framed by the previous one's size. The distance is rescaled by the ratio of the two radii and the pivot returns to the origin, since it described a surface that no longer exists.
 
-**The view keeps its momentum.** Angular velocity decays towards a floor rather than towards zero: a throw sheds its speed over a few seconds and settles into a drift of about two degrees a second — a full turn in three minutes — which it then holds indefinitely. The floor points wherever the last movement went, so the model carries on the way you left it going. A view that has never been dragged has no last movement to retain and stands still.
+**The view keeps its momentum.** Angular velocity decays towards a floor rather than towards zero: a throw sheds its speed over a few seconds and settles into a drift of about two degrees a second — a full turn in three minutes — which it then holds indefinitely. The floor points wherever the last movement went, so the model carries on the way you left it going. A view that has never been dragged has no last movement to retain and stands still, unless `setTurn(rate)` has asked for it to keep turning: the demo does, at about four degrees a second, and twice that in Discover.
 
 Double-tap, double-click, or `freezeView()` clears the direction, and with nothing to settle onto the momentum decays to a genuine halt. That is the only full stop.
 
@@ -318,6 +318,7 @@ Recommended canvas CSS:
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
 | `setControls(bool)` | Enable orbit and zoom controls independently. |
+| `setTurn(rate)` | Keep the orbit view turning at `rate` radians a second or more. A drag sets the direction; `freezeView()` stops it until the next call. |
 | `setAutoOrbit(bool)` | Hold or resume the ambient view's camera drift. |
 | `setZoom(n)` / `zoomBy(f)` | Set or multiply camera distance; zooming in re-pins the pivot onto the surface. |
 | `resetView()` | Recenter the orbit and reset zoom. |
@@ -388,7 +389,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 
 **Discover shapes**, at the top of the panel, shows the shapes one after another in random order, each with a short description. Next and Previous are buttons or the arrow keys; Esc closes the card and leaves the shape open with its controls. Every shape appears once before any repeats (`src/deck.js`), and the next one's shaders are compiled in advance.
 
-- **Auto-play** starts when Discover is opened and moves on every 15 seconds, counted from when the shape is up, with a bar along the card's top edge showing how far along it is. It waits while the shape is being turned or the tab is hidden, then gives it the full time again.
+- **Auto-play** starts when Discover is opened and moves on every 15 seconds, counted from when the shape is up, with a bar along the card's top edge showing how far along it is. Turning the shape does not hold up the clock; a hidden tab does.
 - **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with *Pulse* at 3 of 5 (a pulse already set is kept). Closing the card keeps the palette and puts both back. Both are left alone when the system asks for reduced motion.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
 - **The card names the palette in use**, and *Controls* opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.

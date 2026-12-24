@@ -169,6 +169,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // input parallax
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
+    turnRate: 0,          // the orbit view keeps turning at least this fast, radians/s
     autoOrbit: true,      // whether the ambient view's camera drifts
     paramPhase: 0,        // what a rate parameter has added to the one it drives
     driftTime: 0,         // the ambient camera's clock; stops with autoOrbit
@@ -410,7 +411,7 @@ export async function initFractalBackground(canvas, options = {}) {
         // intentional input. Once the user throws the shape, honour that motion
         // on the same terms as a drag instead of silently zeroing it.
         const scale = orbitDragScale(o.dist / baseR, o.pinned);
-        const [fy, fp] = driftFloor(o.dyaw, o.dpitch, DRIFT_RATE * scale);
+        const [fy, fp] = driftFloor(o.dyaw, o.dpitch, Math.max(DRIFT_RATE, state.turnRate) * scale);
         o.vyaw = decayMomentum(o.vyaw, fy, dt);
         o.vpitch = decayMomentum(o.vpitch, fp, dt);
         o.tyaw += o.vyaw * dt;
@@ -1539,6 +1540,15 @@ export async function initFractalBackground(canvas, options = {}) {
     return true;
   }
 
+  // Set a view with no motion of its own turning, if it has been asked to.
+  function keepTurning() {
+    const o = state.orbit;
+    if (state.turnRate <= 0 || reducedMotion() || o.dyaw !== 0 || o.dpitch !== 0) return;
+    // Tumbling a little: a shape that is round about the upright axis would not be seen
+    // to turn on it.
+    o.dyaw = 0.9; o.dpitch = 0.44;
+  }
+
   function resetView() {
     const o = state.orbit;
     // Clearing the drift direction as well as the velocity is what makes this
@@ -1552,6 +1562,7 @@ export async function initFractalBackground(canvas, options = {}) {
     state.probeHit = -1;
     state.accumSamples = 0;
     if (state.fly) placeFlyCamera(false);
+    keepTurning();
     state.lastInteract = performance.now();
     nudgeRender();
   }
@@ -1744,6 +1755,15 @@ export async function initFractalBackground(canvas, options = {}) {
     // Enable drag/pinch/wheel navigation without the full explorer preset.
     setControls(on) { applyControls(on); },
     setAutoOrbit(on) { state.autoOrbit = !!on; nudgeRender(); },
+    // Keep the orbit view turning, at this many radians a second or more, without
+    // waiting for it to be thrown. A drag still sets the direction, and freezeView()
+    // still stops it, until this is called again. Nothing turns by itself under
+    // reduced motion.
+    setTurn(rate) {
+      state.turnRate = Math.max(0, Number(rate) || 0);
+      keepTurning();
+      nudgeRender();
+    },
     // Camera distance multiplier (1 = default framing). Also see resetView().
     setZoom(z) {
       const baseR = CAM_RADIUS[state.fractalType] ?? 2.55;
@@ -1838,6 +1858,7 @@ export async function initFractalBackground(canvas, options = {}) {
       // known-good starting pose as a safe fallback. Leaving Explorer also
       // resets its private orbit state; the landing camera has its own path.
       if ((want && !continued) || !want) resetView();
+      keepTurning();
       nudgeRender();
     },
     pause() { stop(); },
