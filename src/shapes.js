@@ -101,8 +101,9 @@ export const SHAPES = [
   { name: 'spindletorus', kind: 'surface', cam: 2.8, de: 'catCutTorus(pos, 0.38, 0.62)' },  // 62
   { name: 'linkedtori', kind: 'surface', cam: 2.8, de: 'catLinkedTori(pos)' },  // 63
   { name: 'genus2', kind: 'surface', cam: 3.2, de: 'catGenus2(pos)' },  // 64
-  { name: 'metaballs', kind: 'surface', cam: 3.0, de: 'catMetaballs(pos)' },  // 65
-  { name: 'superquadric', kind: 'surface', cam: 2.6, de: 'catSuperquadric(pos)' },  // 66
+  // 65 was metaballs, withdrawn; its number was reused so that nothing else moved.
+  { name: 'supertoroid', kind: 'mesh', cam: 3.3 },  // 65
+  { name: 'superquadric', kind: 'mesh', cam: 3.0 },  // 66
   // ---- Four dimensions (fourd.wgsl.js, polytopes.js) ----
   { name: 'cell5', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL5)' },  // 67
   { name: 'cell8', kind: 'surface', cam: 3.4, de: 'fdPolytope(pos, CELL8)' },  // 68
@@ -130,6 +131,7 @@ export const SHAPES = [
   { name: 'boy', kind: 'mesh', cam: 3.2 },  // 87
   { name: 'costa', kind: 'mesh', cam: 3.5 },  // 88
   { name: 'calabiyau', kind: 'mesh', cam: 3.7 },  // 89
+  { name: 'supershape', kind: 'mesh', cam: 3.2 },  // 90
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

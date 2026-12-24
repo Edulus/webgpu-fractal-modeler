@@ -227,18 +227,19 @@ export class GpuResources {
     const { name } = SHAPES[id];
     const key = meshKey(name, values);
     if (this.mesh?.key !== key) {
-      this.mesh?.vertices.destroy();
-      this.mesh?.indices.destroy();
       const built = buildMesh(name, values);
-      const upload = (data, usage) => {
-        const buffer = this.device.createBuffer({ label: `mesh:${key}`, size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+      // Moving a slider usually changes only the contents, so keep the buffers.
+      const upload = (data, usage, old) => {
+        const fits = old?.size === data.byteLength;
+        if (!fits) old?.destroy();
+        const buffer = fits ? old : this.device.createBuffer({ label: `mesh:${name}`, size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
         this.device.queue.writeBuffer(buffer, 0, data);
         return buffer;
       };
       this.mesh = {
         key,
-        vertices: upload(built.vertices, GPUBufferUsage.VERTEX),
-        indices: upload(built.indices, GPUBufferUsage.INDEX),
+        vertices: upload(built.vertices, GPUBufferUsage.VERTEX, this.mesh?.vertices),
+        indices: upload(built.indices, GPUBufferUsage.INDEX, this.mesh?.indices),
         count: built.indices.length,
       };
     }

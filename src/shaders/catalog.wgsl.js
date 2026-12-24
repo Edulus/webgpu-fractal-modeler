@@ -692,47 +692,4 @@ fn catGenus2(pos : vec3<f32>) -> DEResult {
   res.trap = clamp(0.2 + 0.5 * abs(q.x), 0.0, 1.0);
   return res;
 }
-
-// ---- Implicit and blended forms ------------------------------------------------------
-// Metaballs: spheres blended by a polynomial smooth minimum, drifting slowly.
-fn catSmin(a : f32, b : f32, k : f32) -> f32 {
-  let h = max(k - abs(a - b), 0.0) / k;
-  return min(a, b) - h * h * k * 0.25;
-}
-
-fn catMetaballs(pos : vec3<f32>) -> DEResult {
-  let tm = select(u.time, 0.0, u.reducedMotion > 0.5) * 0.35;
-  var d = 1e9;
-  var trap = 0.0;
-  for (var i = 0; i < 7; i = i + 1) {
-    let fi = f32(i);
-    let c = 0.55 * vec3<f32>(sin(tm * (0.7 + 0.13 * fi) + fi * 1.7),
-                             cos(tm * (0.6 + 0.11 * fi) + fi * 2.3),
-                             sin(tm * (0.5 + 0.07 * fi) + fi * 0.9));
-    let di = length(pos - c) - (0.28 + 0.04 * sin(fi * 3.1));
-    if (di < d) { trap = fi / 7.0; }
-    d = catSmin(d, di, 0.32);
-  }
-  var res : DEResult;
-  res.dist = d;
-  res.trap = 0.15 + 0.7 * trap;
-  return res;
-}
-
-// Superquadric: nested p-norms, ||(||(x, z)||_a, y)||_b - 1. Each norm with
-// p >= 1 is 1-Lipschitz, so the composition is a safe bound.
-fn catPNorm2(v : vec2<f32>, e : f32) -> f32 {
-  let a = abs(v);
-  return pow(pow(a.x, e) + pow(a.y, e), 1.0 / e);
-}
-
-fn catSuperquadric(pos : vec3<f32>) -> DEResult {
-  const S : f32 = 0.95;
-  let q = pos / S;
-  let r = catPNorm2(q.xz, 4.0);
-  var res : DEResult;
-  res.dist = (catPNorm2(vec2<f32>(r, q.y), 1.35) - 1.0) * S;
-  res.trap = clamp(0.2 + 0.6 * abs(q.y), 0.0, 1.0);
-  return res;
-}
 `;
