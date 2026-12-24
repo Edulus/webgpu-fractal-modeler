@@ -43,6 +43,8 @@ JavaScript it still works as one grouped list.
 | **Surfaces** | Triply periodic minimal surfaces | Gyroid, Schwarz P, Schwarz D, Neovius, Schoen I-WP, Lidinoid, Fischer–Koch S |
 | | Algebraic surfaces | Barth sextic (65 nodes), Cayley nodal cubic (4), Clebsch diagonal cubic (27 lines), Kummer quartic (16), Chmutov (54 at degree 6) |
 | | Ruled surfaces | Hyperboloid of one sheet, Hyperbolic paraboloid |
+| | One-sided surfaces | Klein bottle, Boy's surface |
+| | Minimal surfaces | Costa's surface |
 | | Tori and higher genus | Horn torus, Spindle torus, Linked tori (Hopf link), Genus-two surface |
 | | Implicit and blended | Metaballs, Superquadric |
 | **Polyhedra** | Stellated and star polyhedra | Stella octangula, Small stellated dodecahedron, Great dodecahedron, Great stellated dodecahedron |
@@ -291,4 +293,22 @@ frame and the relief in force.
   polynomial is a sum of one term per axis, its second derivatives are easy to bound,
   and the step that follows from both never passes through the surface.
 
-Next: a mesh pipeline for Calabi-Yau, Boy's surface, the Klein bottle and Costa.
+### Session 7: surfaces drawn as triangles
+
+A second way of drawing, kind `mesh`, for surfaces known by a formula for their points
+rather than for the distance to them: **Klein bottle**, **Boy's surface**, **Costa's
+surface** and a **Calabi-Yau** cross-section (ids 86-89; `src/meshes.js`,
+`src/shaders/mesh.wgsl.js`).
+
+- Meshes write the same material targets as the raymarch, so palettes, glow and both
+  kinds of averaging apply unchanged. Averaging blends in place, so each pixel must be
+  written once: a depth pass, then shading where the depth matches, then the background
+  where nothing did. The stencil settles ties.
+- Shadows come from a map drawn only when the shape changes. Ambient occlusion is baked
+  per vertex, for each side; Calabi-Yau has none, because it turns in 4D.
+- **Windows** cuts openings, to show how a surface passes through itself.
+- To add one: a builder in `meshes.js`, a style in `mesh.wgsl.js`, a registry entry,
+  and a **Windows** parameter. Keep it near 100,000 triangles.
+- `tools/mesh.test.js` checks the gluings, that Costa's surface is minimal and closes
+  up, and that the Calabi-Yau points satisfy their equation.
+- On a software renderer a frame costs 3-5 ms, against 21 for the gyroid.

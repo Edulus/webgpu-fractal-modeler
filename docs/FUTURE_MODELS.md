@@ -192,10 +192,10 @@ These objects are defined by polynomial or transcendental equations. They can be
 | **Clebsch diagonal cubic** | Twenty-seven real lines on a cubic surface |
 | ~~**Chmutov surface family**~~ | **Shipped.** High numbers of singular points generated through Chebyshev polynomials |
 | **Roman surface** | Immersed projective plane with self-intersections |
-| **Boy’s surface** | Smooth immersion of the real projective plane |
+| ~~**Boy’s surface**~~ | **Shipped.** Smooth immersion of the real projective plane |
 | **Steiner surface family** | Projective surfaces with characteristic singular loci |
 | **Enneper surface** | Self-intersecting minimal surface with strong rotational structure |
-| **Costa surface** | Genus-one minimal surface with three ends |
+| ~~**Costa surface**~~ | **Shipped.** Genus-one minimal surface with three ends |
 | **Helicoid–catenoid associate family** | Continuous deformation between two classical minimal surfaces |
 | **Dini surface** | Twisted pseudospherical surface with constant negative curvature |
 
@@ -227,7 +227,7 @@ A model should only be added when it has a clear visual and mathematical distinc
 | **120-cell projection** | A vast dodecahedral 4-polytope with rich nested structure |
 | **600-cell projection** | Dense tetrahedral symmetry and exceptional rotational behavior |
 | **4D Julia slices** | Animated movement through a higher-dimensional fractal field |
-| **Calabi–Yau quintic slice** | A carefully defined slice or projection of a complex algebraic manifold |
+| ~~**Calabi–Yau quintic slice**~~ | **Shipped.** A carefully defined slice or projection of a complex algebraic manifold |
 | **4D rotation laboratory** | Apply independent double rotations before projecting selected objects into 3D |
 
 Higher-dimensional models should expose projection method, slice coordinate, and 4D rotation planes rather than presenting a fixed decorative mesh.

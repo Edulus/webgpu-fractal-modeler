@@ -613,8 +613,9 @@ export async function initFractalBackground(canvas, options = {}) {
     const encoder = gpu.device.createCommandEncoder();
 
     // One render pass: colour attachments, then whatever `draw` records.
-    const pass = (attachments, draw) => {
+    const pass = (attachments, draw, depthStencilAttachment) => {
       const encoded = encoder.beginRenderPass({
+        depthStencilAttachment,
         colorAttachments: attachments.map(({ view, load = false }) => ({
           view, loadOp: load ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0],
         })),
@@ -668,11 +669,38 @@ export async function initFractalBackground(canvas, options = {}) {
     // Raymarch -> palette-independent material. While accumulating, each sample
     // is blended into the running mean in place; the first one clears.
     if (drawScene) {
+      const mesh = shape.mesh ? gpu.meshFor(state.fractalType, state.shapeParamValues) : null;
+      const drawMesh = (p, pipeline) => {
+        p.setPipeline(pipeline);
+        p.setVertexBuffer(0, mesh.vertices);
+        p.setIndexBuffer(mesh.indices, 'uint32');
+        p.drawIndexed(mesh.count);
+      };
+      const shadow = mesh && gpu.shadowMap();
+      if (mesh) {
+        // The light does not move, so its map lasts until the shape changes.
+        const params = state.uniformData.subarray(U.shapeParams, U.shapeParams + 8);
+        const holds = `${mesh.key} ${params.join()}`;
+        if (shadow.drawn !== holds) {
+          shadow.drawn = holds;
+          pass([], (p) => {
+            p.setBindGroup(0, gpu.uniformGroup);
+            drawMesh(p, shape.mesh.cast);
+          }, { view: shadow.view, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1 });
+        }
+      }
       const load = acc && state.accumSamples > 0;
       const weight = acc ? 1 / (state.accumSamples + 1) : 1;
       pass([{ view: scene.material.view, load }, { view: scene.aux.view, load }, depth], (p) => {
         p.setBlendConstant([weight, weight, weight, weight]);
         p.setBindGroup(0, gpu.uniformGroup);
+        if (mesh) {
+          drawMesh(p, shape.mesh.nearest);
+          p.setBindGroup(1, shadow.group);
+          drawMesh(p, shape.mesh.shade);
+          // The backdrop lies at the far plane: it fills only what the mesh left.
+          p.setViewport(0, 0, width, height, 1, 1);
+        }
         p.setPipeline(shape.raymarch);
         p.draw(3);
         // Attractor segments are weighted-additive over the background sample.
@@ -682,7 +710,11 @@ export async function initFractalBackground(canvas, options = {}) {
           p.setVertexBuffer(0, buffer);
           p.draw(count);
         }
-      });
+      }, mesh ? {
+        view: gpu.zTarget(),
+        depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1,
+        stencilLoadOp: 'clear', stencilStoreOp: 'discard', stencilClearValue: 0,
+      } : undefined);
     }
 
     // Moving frames: blend this frame's jittered sample into reprojected history.

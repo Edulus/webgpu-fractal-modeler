@@ -45,8 +45,8 @@ fn fs_material(in : VSOut) -> MaterialOut {
 }
 `;
 
-// ---- Line attractors ---------------------------------------------------------
-// The lines are rasterised over this pass, which contributes a background sample.
+// ---- Line attractors and meshes -------------------------------------------------
+// These are rasterised; this pass contributes only a background sample.
 // They have no depth of their own and sit around the camera target, so every
 // pixel reprojects as if it lay on the plane through the target facing the camera.
 export const LINE_WGSL = /* wgsl */ `
@@ -536,7 +536,7 @@ fn traceRay(ro : vec3<f32>, rd : vec3<f32>) -> MaterialOut {
 export function raymarchWGSL(id) {
   const shape = SHAPES[id];
   if (!shape) throw new Error(`raymarchWGSL: no shape with id ${id}`);
-  if (shape.kind === 'line') return HEADER_WGSL + LINE_WGSL;
+  if (shape.kind === 'line' || shape.kind === 'mesh') return HEADER_WGSL + LINE_WGSL;
   if (shape.kind === 'volume') return HEADER_WGSL + VOLUME_WGSL;
   return `${HEADER_WGSL}${FRACTAL_WGSL}
 fn mapDE(pos : vec3<f32>) -> DEResult { return ${shape.de}; }

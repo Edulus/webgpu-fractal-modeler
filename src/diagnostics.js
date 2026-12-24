@@ -104,6 +104,7 @@ export function buildDiagnosticsSnapshot({
   // ziggurat, cube stack and quasicrystal attractors.
   const kind = shapeKind(Number(info.fractalType));
   const geometryFamily = kind === 'line' ? 'attractor'
+    : kind === 'mesh' ? 'triangle mesh'
     : kind === 'volume' ? 'volumetric field' : 'raymarched surface';
   const showcaseRung = telemetry.showcase?.rung ?? null;
   const showcaseIsLatest = (telemetry.showcase?.seq ?? -1) > Math.max(

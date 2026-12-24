@@ -8,6 +8,8 @@
 import { UNIFORM_BYTES } from './uniforms.js';
 import { SHAPES } from './shapes.js';
 import { ATTRACTORS, ATTRACTOR_FOR_SHAPE, buildTrajectory, trajectoryPoints } from './attractors.js';
+import { buildMesh, meshKey, VERTEX_FLOATS } from './meshes.js';
+import { meshWGSL, SHADOW_SIZE } from './shaders/mesh.wgsl.js';
 import { raymarchWGSL } from './shaders/material.wgsl.js';
 import { COMPOSITE_WGSL, BLOOM_LEVELS } from './shaders/composite.wgsl.js';
 import { TEMPORAL_WGSL } from './shaders/temporal.wgsl.js';
@@ -17,6 +19,10 @@ const HDR_FORMAT = 'rgba16float';
 // Ray distance per pixel, for temporal reprojection. Half float is ample: an
 // error in it matters only in proportion to how far the camera moved in a frame.
 const DEPTH_FORMAT = 'r16float';
+
+// Hidden-surface removal for meshes. The stencil makes certain of one write a pixel.
+const Z_FORMAT = 'depth24plus-stencil8';
+const SHADOW_FORMAT = 'depth32float';
 
 const blend = (srcFactor, dstFactor) => {
   const component = { srcFactor, dstFactor, operation: 'add' };
@@ -44,6 +50,9 @@ export class GpuResources {
     this.uniformGroup = this.#group(this.layouts.uniforms);
     this.shapes = new Map();       // shape id -> { ready, raymarch, probe }
     this.trajectory = null;        // { variant, buffer, count }
+    this.mesh = null;              // { key, vertices, indices, count }
+    this.shadow = null;            // { view, group, drawn }: made with the first mesh
+    this.z = null;                 // hidden-surface target, likewise
   }
 
   // Binding 0 is always the uniform block, 1 the sampler, 2+ textures.
@@ -113,10 +122,11 @@ export class GpuResources {
     };
   }
 
-  #renderPipeline(layout, module, entryPoint, targets, vertex = {}, topology = 'triangle-list') {
+  #renderPipeline(layout, module, entryPoint, targets, vertex = {}, topology = 'triangle-list', depthStencil) {
     return this.device.createRenderPipelineAsync({
       label: entryPoint,
-      layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      layout: this.device.createPipelineLayout({ bindGroupLayouts: [layout].flat() }),
+      depthStencil,
       vertex: { module, entryPoint: 'vs_main', ...vertex },
       fragment: { module, entryPoint, targets },
       primitive: { topology },
@@ -146,7 +156,7 @@ export class GpuResources {
   shape(id) {
     let entry = this.shapes.get(id);
     if (!entry) {
-      entry = { raymarch: null, probe: null, line: null, ready: null };
+      entry = { raymarch: null, probe: null, line: null, mesh: null, ready: null };
       entry.ready = this.#compileShape(id, entry);
       this.shapes.set(id, entry);
     }
@@ -156,6 +166,7 @@ export class GpuResources {
   async #compileShape(id, entry) {
     const { device, layouts } = this;
     const { name, kind } = SHAPES[id];
+    if (kind === 'mesh') { Object.assign(entry, await this.#meshPipelines(id)); return; }
     const module = device.createShaderModule({ label: `raymarch:${name}`, code: raymarchWGSL(id) });
     const material = { format: HDR_FORMAT, blend: RUNNING_MEAN };
     const [raymarch, probe, line] = await Promise.all([
@@ -169,6 +180,99 @@ export class GpuResources {
       kind === 'line' ? this.#linePipeline() : null,
     ]);
     Object.assign(entry, { probe, line, raymarch });
+  }
+
+  // A mesh's passes, in drawing order: shadow map, nearest depth, shading, backdrop.
+  // `raymarch` is the backdrop, so a mesh is ready under the same name as the rest.
+  async #meshPipelines(id) {
+    const { device } = this;
+    const { name } = SHAPES[id];
+    const module = device.createShaderModule({ label: `mesh:${name}`, code: meshWGSL(name) });
+    const backdrop = device.createShaderModule({ label: 'mesh-backdrop', code: raymarchWGSL(id) });
+    this.layouts.shadow ??= device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      ],
+    });
+    const { uniforms, shadow } = this.layouts;
+    const four = (shaderLocation, slot) => ({ shaderLocation, offset: slot * 4, format: 'float32x4' });
+    const vertex = (entryPoint) => ({
+      entryPoint,
+      buffers: [{
+        arrayStride: VERTEX_FLOATS * 4,
+        attributes: [four(0, 0), four(1, 4), four(2, 8), four(3, 12),
+          { shaderLocation: 4, offset: 64, format: 'float32x2' }],
+      }],
+    });
+    const once = { compare: 'equal', passOp: 'increment-clamp' };
+    const z = (depthCompare, depthWriteEnabled, stencil) => ({
+      format: Z_FORMAT, depthCompare, depthWriteEnabled, stencilFront: stencil, stencilBack: stencil,
+    });
+    const material = { format: HDR_FORMAT, blend: RUNNING_MEAN };
+    const targets = [material, material, { format: DEPTH_FORMAT }];
+    const unwritten = targets.map(({ format }) => ({ format, writeMask: 0 }));
+    const [cast, nearest, shade, raymarch] = await Promise.all([
+      this.#renderPipeline(uniforms, module, 'fs_depth', [], vertex('vs_shadow'), undefined,
+        { format: SHADOW_FORMAT, depthCompare: 'less', depthWriteEnabled: true }),
+      this.#renderPipeline(uniforms, module, 'fs_depth', unwritten, vertex('vs_mesh'), undefined, z('less', true)),
+      this.#renderPipeline([uniforms, shadow], module, 'fs_mesh', targets, vertex('vs_mesh'), undefined, z('equal', false, once)),
+      this.#renderPipeline(uniforms, backdrop, 'fs_material', targets, {}, undefined, z('equal', false, once)),
+    ]);
+    return { raymarch, mesh: { cast, nearest, shade } };
+  }
+
+  // The buffers for a mesh shape with these parameter values. One mesh at a time.
+  meshFor(id, values) {
+    const { name } = SHAPES[id];
+    const key = meshKey(name, values);
+    if (this.mesh?.key !== key) {
+      this.mesh?.vertices.destroy();
+      this.mesh?.indices.destroy();
+      const built = buildMesh(name, values);
+      const upload = (data, usage) => {
+        const buffer = this.device.createBuffer({ label: `mesh:${key}`, size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+        this.device.queue.writeBuffer(buffer, 0, data);
+        return buffer;
+      };
+      this.mesh = {
+        key,
+        vertices: upload(built.vertices, GPUBufferUsage.VERTEX),
+        indices: upload(built.indices, GPUBufferUsage.INDEX),
+        count: built.indices.length,
+      };
+    }
+    return this.mesh;
+  }
+
+  // The shadow map. `drawn` says which shape and parameters it holds.
+  shadowMap() {
+    if (!this.shadow) {
+      const view = this.device.createTexture({
+        label: 'shadow', size: [SHADOW_SIZE, SHADOW_SIZE], format: SHADOW_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      }).createView();
+      const sampler = this.device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
+      const group = this.device.createBindGroup({
+        layout: this.layouts.shadow,
+        entries: [{ binding: 0, resource: view }, { binding: 1, resource: sampler }],
+      });
+      this.shadow = { view, group, drawn: '' };
+    }
+    return this.shadow;
+  }
+
+  // Hidden-surface target matching the current render size.
+  zTarget() {
+    const { width, height } = this.targets;
+    if (this.z?.width !== width || this.z?.height !== height) {
+      this.z?.texture.destroy();
+      const texture = this.device.createTexture({
+        label: 'z', size: [width, height], format: Z_FORMAT, usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      this.z = { texture, view: texture.createView(), width, height };
+    }
+    return this.z.view;
   }
 
   // One pipeline serves every attractor; only the vertex buffer differs.

@@ -57,6 +57,10 @@ Aizawa, Lorenz, and Rössler do not expose a closed-form distance field suitable
 
 Their line material is also palette-independent, so attractor colour can remain live after accumulation.
 
+### Triangle meshes
+
+The Klein bottle, Boy's surface, Costa's surface and the Calabi–Yau cross-section are built on the CPU (`src/meshes.js`) and rasterised (`src/shaders/mesh.wgsl.js`) into the same material targets, with a depth and stencil buffer so that each pixel is written exactly once per sample.
+
 ## 4. Frame architecture
 
 A frame consists of an optional compute probe followed by the render pipeline.
