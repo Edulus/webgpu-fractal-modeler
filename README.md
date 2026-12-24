@@ -71,6 +71,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── uniforms.js               the uniform block: WGSL struct and JS slots from one list
 │   ├── camera.js                 camera rate maths (pure, no WebGPU)
 │   ├── palette-io.js             palette import and persistence (pure)
+│   ├── deck.js                   Discover's shuffled order, with a way back (pure)
 │   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
 │   ├── quality.js                adaptive-quality governor (pure, no WebGPU)
 │   ├── tour.js                   boot-tour steps and timing (pure, no DOM)
@@ -99,6 +100,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── shader-check.html         compiles every WGSL module and reports errors
 │   ├── param-extremes.html       renders every shape parameter at min/default/max
 │   ├── camera.test.js            camera unit tests (node tools/camera.test.js)
+│   ├── deck.test.js              Discover shows everything once and can go back
 │   ├── palette.test.js           palette import/persistence unit tests
 │   ├── recovery.test.js          GPU device-loss recovery decisions
 │   ├── colorcycle.test.js        palette-cycle and image-control arithmetic
@@ -378,6 +380,10 @@ Changing any parameter clears the progressive average, or the converged frame wo
 ### The extremes are a permanent fixture
 
 `tools/param-extremes.html` renders every parameterised shape at the minimum, default and maximum of each parameter and checks a frame actually came out, reporting pixel coverage per value. It exists for the one failure the Node sweeps cannot see: a value inside its measured range that renders as nothing anyway, because the estimator stopped converging on real hardware rather than in a port of it. A pass means non-empty and error-free, not *correct* — correctness of the range is what the sweeps and `tools/shape-params.test.js` establish; this guards the step between a measured range and a picture. Currently 30/30.
+
+## Discover
+
+**Discover shapes**, at the top of the panel, shows the shapes one after another in random order, each with a short description. Next and Previous are buttons or the arrow keys; Esc closes the card and leaves the shape open with its controls. Every shape appears once before any repeats (`src/deck.js`), and the next one's shaders are compiled in advance.
 
 ## Built-in palettes and the pulse
 
