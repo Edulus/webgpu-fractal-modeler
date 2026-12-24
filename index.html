@@ -596,6 +596,12 @@
     /* Nothing but the shape while it is filmed. */
     body.filming :is(#panel, #discover, #hud, #toast) { visibility: hidden; }
     body.filming #bg { pointer-events: none; }
+    .transition { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+    .transition[hidden] { display: none; }
+    .transition.veil { background: #05060c; }
+    .transition.ring, .transition.sky { mix-blend-mode: screen; }
+    #change-by { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+    #change-by select { flex: 1; min-width: 0; }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
     #snapshot, #clip, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
     #snapshot::backdrop, #clip::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
@@ -720,6 +726,7 @@
          them at all. Sections visible today open by default, so this reorganises
          the panel without hiding anything that was not already hidden. -->
     <button id="btn-discover" title="See the shapes one after another, in random order, with a word about each">Discover shapes</button>
+    <label id="change-by">Change shapes by <select id="sel-change" aria-label="How one shape gives way to the next"></select></label>
     <details id="sec-shape" open>
       <summary>Shape</summary>
       <!-- Shape menu. Organised by the branch of mathematics that defines each
@@ -1083,6 +1090,7 @@
     import { buildCatalog, locate, pick } from './src/catalog.js';
     import { createDeck, createFavouringDeck } from './src/deck.js';
     import { recordClip } from './src/clip.js';
+    import { createTransitions, TRANSITIONS } from './src/transition.js';
     import { article } from './src/wiki.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
@@ -2060,6 +2068,21 @@
         const everything = catalog.families.flatMap((f) => f.types.flatMap((t) => t.shapes.map((s) => s.value)));
         const favourites = createFavourites(everything);
         const PLAY_MS = 15000;
+
+        // ---- How one shape gives way to the next (src/transition.js).
+        const transitions = createTransitions(handle, canvas), selChange = document.getElementById('sel-change');
+        const CHANGE_KEY = 'fractal-bg:transition';
+        for (const [value, name] of [...Object.entries(TRANSITIONS), ['surprise', 'Surprise me']]) selChange.append(new Option(name, value));
+        try { const kept = localStorage.getItem(CHANGE_KEY); if ([...selChange.options].some((o) => o.value === kept)) selChange.value = kept; } catch (_) { /* no storage */ }
+        const anyTransition = () => { const all = Object.keys(TRANSITIONS).filter((k) => k !== 'cut'); return all[Math.floor(Math.random() * all.length)]; };
+        // Choosing one shows it.
+        selChange.addEventListener('change', () => {
+          try { localStorage.setItem(CHANGE_KEY, selChange.value); } catch (_) { /* no storage */ }
+          if (card.hidden) setOpen(true);
+          setPlaying(true);
+          step('next');
+        });
+        for (const place of [canvas, document.getElementById('panel')]) place.addEventListener('pointerdown', () => transitions.finish());
         // Unless a shape has been chosen, Discover opens on one at random.
         let first = asked.shape ? null : everything[Math.floor(Math.random() * everything.length)];
         selShape.addEventListener('change', () => { first = null; });
@@ -2080,10 +2103,10 @@
           const shown = deck.current;
           // Counted from when the shape is up, so a slow one still gets its time.
           const start = () => {
-            if (!playing || timer || deck.current !== shown) return;
+            if (!playing || timer || transitions.active || deck.current !== shown) return;
             timer = part('timer').animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], PLAY_MS);
             timer.onfinish = timeUp;
-            if (document.hidden) timer.pause();
+            if (document.hidden || waiting) timer.pause();
           };
           handle.whenReady().then(start, start);
         };
@@ -2200,6 +2223,15 @@
 
         const step = (way) => {
           if (way === 'previous' && !deck.hasPrevious) return;
+          // Time must not run out on the one that is already leaving.
+          timer?.cancel();
+          timer = null;
+          due = false;
+          transitions.run(selChange.value === 'surprise' ? anyTransition() : selChange.value, () => change(way)).then(arrived);
+        };
+        // The clock starts when the next shape has arrived, not when it sets out.
+        const arrived = () => { if (!transitions.active) restartTimer(); };
+        const change = (way) => {
           const loved = favourites.all;
           if (only && loved.length === 0) { showOnly(false); return; }
           // One was taken off since these were shuffled: shuffle those that remain.
@@ -2211,6 +2243,7 @@
           describe();
         };
         const showOnly = (on) => {
+          transitions.finish();
           only = on;
           if (on) {
             allShapes = deck;
@@ -2224,6 +2257,7 @@
         };
 
         const setOpen = (open) => {
+          transitions.finish();
           card.hidden = !open;
           document.body.classList.toggle('discovering', open);
           if (!open) {
@@ -2254,7 +2288,7 @@
           part('next').focus({ preventScroll: true });
         };
 
-        part('heart').addEventListener('click', () => { favourites.toggle(deck.current); showHearts(); });
+        part('heart').addEventListener('click', () => { transitions.finish(); favourites.toggle(deck.current); showHearts(); });
         part('only').addEventListener('click', () => showOnly(!only));
         part('play').addEventListener('click', () => setPlaying(!playing));
         document.getElementById('btn-discover').addEventListener('click', () => { setOpen(true); setPlaying(true); });
@@ -2263,11 +2297,11 @@
         // saved stays in the deck, so that Previous can bring it back.
         // The clock waits for whatever has been opened.
         let waiting = false;
-        const meanwhile = (task) => async () => { waiting = true; timer?.pause(); await task(); waiting = false; timer?.play(); };
+        const meanwhile = (task) => async () => { transitions.finish(); waiting = true; timer?.pause(); await task(); waiting = false; timer?.play(); };
         part('save').addEventListener('click', meanwhile(savePicture));
         part('clip').addEventListener('click', meanwhile(makeClip));
         part('share').addEventListener('click', meanwhile(shareLink));
-        part('recolor').addEventListener('click', () => { stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
+        part('recolor').addEventListener('click', () => { transitions.finish(); stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
           setOpen(false);
           if (panelBox.classList.contains('collapsed')) document.getElementById('panel-toggle').click();

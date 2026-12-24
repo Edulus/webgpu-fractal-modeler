@@ -76,6 +76,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── favourites.js             shapes marked with a heart, kept in the browser (pure)
 │   ├── clip.js                   looping clips: frames to an MP4 or a GIF
 │   ├── mp4.js, gif.js            the two file formats (pure)
+│   ├── transition.js             how one shape gives way to the next
 │   ├── wiki.js                   each shape's Wikipedia article (pure)
 │   ├── link.js                   a shape and its colours as a web address (pure)
 │   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
@@ -109,6 +110,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── deck.test.js              Discover shows everything once and can go back
 │   ├── favourites.test.js        favourites last between visits, storage or not
 │   ├── clip.test.js              the MP4 and GIF files read back correctly
+│   ├── transition.test.js        where each transition starts and ends
 │   ├── wiki.test.js              every shape has an article
 │   ├── link.test.js              shared links bring everything back, and only that
 │   ├── palette.test.js           palette import/persistence unit tests
@@ -321,6 +323,8 @@ Recommended canvas CSS:
 | `setQuality(mode)` | `low`, `medium`, `high`, `ultra`, `auto` or `max`. See [Adaptive quality](#adaptive-quality). |
 | `setTransparent(bool)` | Toggle transparent embedding and opaque presentation modes. |
 | `setExplorer(bool)` | Toggle the full model-viewer preset. |
+| `setTravel({ far, x, y, turn })` | Show the shape further off, to one side or turned, without disturbing the view it comes back to. |
+| `copyTo(canvas2d)` | Copy the view as it is now to a 2D canvas. |
 | `setViewShift(share)` | Raise the picture by a share of the canvas height, up to half, without changing its size or perspective. |
 | `setFly(bool)` | Toggle free flight; interior models drop their bounding clip. |
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
@@ -403,6 +407,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with *Pulse* at 3 of 5 (a pulse already set is kept). Closing the card keeps the palette and puts both back. Tapping the strip of colours on the card changes it for another. Opening Discover counts as asking for motion, so it runs even where the system asks for less; the rest of the page does not.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
 - ***Controls*** on the card opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
+- **Change shapes by** (in the panel) picks how one shape gives way to the next: a starship voyage, a crossfade, a wave of light, shrink and grow, a fade through black, or a straight cut (`src/transition.js`). Only one shape is ever drawn at a time.
 - **A slider under the colours** changes the shape's own mathematics, on those that have any (`mainParam()`); the rest of its sliders are in the panel.
 - **The W** after the description opens the shape's Wikipedia article, or the closest one there is (`src/wiki.js`).
 - **Make a video**: a 10 second loop without a seam, saved as an MP4 or an animated GIF (`src/clip.js`). It is not recorded from the screen: `film()` draws each frame for its own exact moment, so it is smooth however slow the GPU. The shape makes one turn, and the colours, the pulse and any change of shape each come round a whole number of times. The files are written by `src/mp4.js` and `src/gif.js`; H.264 comes from the browser's own encoder.

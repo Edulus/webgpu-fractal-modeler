@@ -149,6 +149,7 @@ export async function initFractalBackground(canvas, options = {}) {
     inFlight: 0,          // frames submitted and not yet finished
     finishedAt: 0,        // when the last one finished
     restUntil: 0,         // the GPU is left idle until then
+    travel: null,         // where a transition has the shape: see setTravel()
     viewShift: 0,         // how far the picture is raised, in clip space
     refit: false,         // relief changed: resize as the next frame is drawn
     rested: false,        // the coming frame was held back, so its spacing is ours
@@ -428,13 +429,21 @@ export async function initFractalBackground(canvas, options = {}) {
       // Pitch is deliberately unbounded. The pole-safe basis keeps camera roll
       // continuous at +/-PI/2, so a vertical throw can make complete revolutions
       // just as yaw already can horizontally.
-      const frame = orbitBasis(o.yaw, o.pitch);
+      const away = state.posing ? null : state.travel;
+      const frame = orbitBasis(o.yaw + (away ? away.turn : 0), o.pitch);
       const dir = frame.dir;
       camUpX = frame.up[0]; camUpY = frame.up[1]; camUpZ = frame.up[2];
-      camX = o.target[0] + dir[0] * o.dist;
-      camY = o.target[1] + dir[1] * o.dist;
-      camZ = o.target[2] + dir[2] * o.dist;
+      const dist = o.dist * (away ? away.far : 1);
       tgtX = o.target[0]; tgtY = o.target[1]; tgtZ = o.target[2];
+      if (away) {
+        // Step aside, so that the shape is seen off to the other side.
+        const step = dist * Math.tan(FOV / 2), { right, up } = frame;
+        const aside = [0, 1, 2].map((k) => -(right[k] * away.x + up[k] * away.y) * step);
+        tgtX += aside[0]; tgtY += aside[1]; tgtZ += aside[2];
+      }
+      camX = tgtX + dir[0] * dist;
+      camY = tgtY + dir[1] * dist;
+      camZ = tgtZ + dir[2] * dist;
     } else {
       // Background: hypnotic Lissajous drift.
       const ax = rm ? 0.9 : state.driftTime * 0.09;
@@ -1120,7 +1129,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
   function accumulating(nowMs) {
     if (state.posing) return true;
-    if (state.fractalType === FRACTAL_IDS.cosmicweb) return false;
+    if (state.travel || state.fractalType === FRACTAL_IDS.cosmicweb) return false;
     if (paramRate() !== 0 && !reducedMotion()) return false;
     if (!state.accumOn || !state.controls) return false;
     if (state.keys.size > 0) return false;
@@ -1731,6 +1740,23 @@ export async function initFractalBackground(canvas, options = {}) {
     // Resolves once the current shape's shaders are compiled. Nothing needs to
     // wait for it: the last frame stays up and the new shape appears when ready.
     whenReady() { return state.gpu ? state.gpu.shape(state.fractalType).ready : Promise.resolve(); },
+    // Shows the shape `far` times further off, x and y half-heights of the screen from the
+    // middle, and turned by `turn`, without disturbing the view it will come back to.
+    setTravel({ far = 1, x = 0, y = 0, turn = 0 } = {}) {
+      const home = far === 1 && !x && !y && !turn;
+      if (home && !state.travel) return;
+      state.travel = home ? null : { far, x, y, turn };
+      state.accumSamples = 0;
+    },
+    // Copies the view as it is now to a 2D canvas. False if there is nothing to copy.
+    copyTo(into) {
+      if (state.posing || !renderFrame(performance.now())) return false;
+      into.width = canvas.width;
+      into.height = canvas.height;
+      // In the same task as the draw: a WebGPU canvas is blank after that.
+      into.getContext('2d').drawImage(canvas, 0, 0);
+      return true;
+    },
     // Raise the picture by a share of the canvas height, clear of something laid over
     // its foot. A lens shift: the shape keeps its size and perspective.
     setViewShift(share) {
