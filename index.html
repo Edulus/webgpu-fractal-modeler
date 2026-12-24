@@ -572,8 +572,17 @@
     #discover header { gap: 6px; }
     #picture-cover { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
     #picture-cover[hidden] { display: none; }
-    #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 13; max-width: calc(100vw - 40px); padding: 9px 16px; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); backdrop-filter: blur(10px); color: var(--fg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+    #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 13; width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; text-align: center; padding: 9px 16px; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); backdrop-filter: blur(10px); color: var(--fg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
     #toast.show { opacity: 1; }
+    #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
+    #snapshot { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
+    #snapshot::backdrop { background: rgba(0, 0, 0, 0.72); }
+    #snapshot img { display: block; max-width: 100%; max-height: calc(100dvh - 180px); margin: 0 auto; border-radius: 8px; }
+    #snapshot p { margin: 12px 0 10px; font-size: 14px; }
+    #snapshot .row { display: flex; gap: 10px; margin: 0; }
+    #snapshot button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
+    #snapshot button:hover { border-color: var(--accent); }
+    #snapshot #snapshot-save { background: var(--accent); border-color: var(--accent); color: #0b0d16; font-weight: 600; }
     #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
     #discover #discover-heart.on { color: #ff6b8b; }
     #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
@@ -920,7 +929,7 @@
       <button id="btn-fly">Fly through</button>
       <button id="btn-reset">Reset view</button>
       <div class="row">
-        <button id="btn-save">Save picture</button>
+        <button id="btn-save">Take picture</button>
         <button id="btn-share">Share link</button>
       </div>
     </details>
@@ -959,10 +968,16 @@
   <!-- Discover: one shape after another, in random order. Takes the place of the panel
        and the hints while it is open. -->
   <canvas id="picture-cover" aria-hidden="true" hidden></canvas>
+  <div id="flash" aria-hidden="true"></div>
+  <dialog id="snapshot" aria-label="Your picture">
+    <img alt="The picture you just took">
+    <p>Keep this one?</p>
+    <div class="row"><button id="snapshot-discard">Discard</button><button id="snapshot-save" class="on" autofocus>Save</button></div>
+  </dialog>
   <div id="toast" role="status"></div>
   <section id="discover" aria-label="Discover shapes" hidden>
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
-    <header><span id="discover-kind"></span><button id="discover-save" aria-label="Save a picture" title="Save a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5a1.5 1.5 0 0 1 1.5-1.5H8l1.5-2.5h5L16 7h3.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.5"/></svg></button><button id="discover-share" aria-label="Share a link to this shape" title="Share a link to this shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M5 11v9h14v-9"/></svg></button><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
+    <header><span id="discover-kind"></span><button id="discover-save" aria-label="Take a picture" title="Take a picture of this moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5a1.5 1.5 0 0 1 1.5-1.5H8l1.5-2.5h5L16 7h3.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.5"/></svg></button><button id="discover-share" aria-label="Share a link to this shape" title="Share a link to this shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M5 11v9h14v-9"/></svg></button><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><button id="discover-recolor" aria-label="Change the colours" title="Change the colours"><i></i></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
@@ -1829,27 +1844,51 @@
       // ---- Saving a picture, and sharing a link -----------------------------
       const toastBox = document.getElementById('toast');
       let toastTimer = 0;
-      const toast = (text, stays = false) => {
+      const toast = (text, stays = false, ms = 2600) => {
         clearTimeout(toastTimer);
         toastBox.textContent = text;
         toastBox.classList.add('show');
-        if (!stays) toastTimer = setTimeout(() => toastBox.classList.remove('show'), 2600);
+        if (!stays) toastTimer = setTimeout(() => toastBox.classList.remove('show'), ms);
       };
       const shapeNow = () => document.getElementById('sel-fractal').value;
+      // Shows the picture just taken; the view waits where it was behind it.
+      const snapshot = document.getElementById('snapshot');
+      for (const [id, answer] of [['snapshot-save', 'save'], ['snapshot-discard', '']]) {
+        document.getElementById(id).addEventListener('click', () => snapshot.close(answer));
+      }
+      // Keys meant for the picture are not for Discover behind it.
+      snapshot.addEventListener('keydown', (e) => e.stopPropagation());
+      const keepIt = async (url) => {
+        const { running } = handle.info, img = snapshot.querySelector('img');
+        img.src = url;
+        await img.decode();
+        if (running) handle.pause();
+        snapshot.returnValue = '';
+        snapshot.showModal();
+        await new Promise((done) => { snapshot.addEventListener('close', done, { once: true }); });
+        if (running) handle.resume();
+        return snapshot.returnValue === 'save';
+      };
       let saving = false;
       const savePicture = async () => {
         if (saving) return;
         saving = true;
-        toast('Taking the picture…', true);
+        document.getElementById('flash').animate({ opacity: [0.45, 0] }, 350);
+        toast('Got it…', true);
         // Named before the wait: auto-play may have moved on by the end of it.
         const name = `${shapeNow()}-${selPalette.value.replace(/^saved:/, '') || 'palette'}`.replace(/[^\w-]+/g, '-');
         try {
           const blob = await handle.picture(document.getElementById('picture-cover'));
           if (!blob) throw new Error('nothing drawn');
           const url = URL.createObjectURL(blob);
-          Object.assign(document.createElement('a'), { href: url, download: `${name}.png` }).click();
+          toastBox.classList.remove('show');
+          if (await keepIt(url)) {
+            Object.assign(document.createElement('a'), { href: url, download: `${name}.png` }).click();
+            toast('Picture saved to your downloads');
+          } else {
+            toast('When you see one you love, tap the camera to catch it.', false, 4500);
+          }
           setTimeout(() => URL.revokeObjectURL(url), 60000);
-          toast('Picture saved to your downloads');
         } catch (error) {
           console.warn('Picture failed:', error);
           toast('The picture could not be taken. Try again.');
@@ -1915,7 +1954,7 @@
           held = e.pointerType === 'touch' && !e.isPrimary && held;
           if (due && !held) { due = false; if (playing) step('next'); }
         });
-        document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else timer?.play(); });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else if (!saving) timer?.play(); });
 
         // ---- Colours: a new palette with each shape, shifting at full speed.
         // Those with many different colours, the psychedelic ones twice as often as the rest.
@@ -2171,7 +2210,7 @@
         const pulse = document.getElementById('pulse-speed');
         pulse.addEventListener('input', () => {
           document.getElementById('pulse-value').textContent = Number(pulse.value) ? pulse.value : 'off';
-          handle.setPulse(0.15 * Number(pulse.value));
+          handle.setPulse(0.11 * Number(pulse.value));
         });
       }
 

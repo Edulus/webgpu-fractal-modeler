@@ -516,7 +516,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // colour keep moving while geometry is frozen for accumulation.
     d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit) ? state.colorPhase : 0;
     d[U.pulsePhase] = state.pulsePhase;
-    d[U.pulseStrength] = state.pulse > 0 && !state.posing ? 1 : 0;
+    d[U.pulseStrength] = state.pulse > 0 ? 1 : 0;
     d.set([image.exposure, image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
@@ -1130,7 +1130,7 @@ export async function initFractalBackground(canvas, options = {}) {
     return nowMs - state.lastInteract > ACCUM_IDLE_MS;
   }
 
-  // A picture of the view as a PNG: held still, centred, and averaged over many samples.
+  // A picture of this moment as a PNG, pulse and all: held still, centred, and averaged over many samples.
   // The canvas shows it being made, so `cover`, a 2D canvas laid over it, is given the
   // view as it was. Resolves to a Blob, or null if there was nothing to draw.
   const PICTURE_SAMPLES = 48, PICTURE_MS = 6000;
@@ -1951,6 +1951,7 @@ export async function initFractalBackground(canvas, options = {}) {
         taa: state.taaOn,
         taaActive: !!state.temporalPlan && state.temporalPlan.mode === 'temporal',
         colorCycle: state.colorCycle,
+        running: state.running,
         pulse: state.pulse,
         colorCycleActive: state.colorCycle > 0
           && colorCycleMotionAllowed(reducedMotion(), state.colorCycleExplicit),
