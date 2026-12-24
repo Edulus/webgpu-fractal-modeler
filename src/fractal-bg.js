@@ -173,6 +173,7 @@ export async function initFractalBackground(canvas, options = {}) {
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
     poseSize: null,       // the canvas's size in pixels while filming, whatever the screen's
+    fine: false,          // drawing a poster: every ray is followed to the end
     posing: false,        // held still for picture()
     turnAsked: false,     // turning was asked for by the viewer, so reduced motion does not stop it
     turnRate: 0,          // the orbit view keeps turning at least this fast, radians/s
@@ -504,7 +505,7 @@ export async function initFractalBackground(canvas, options = {}) {
     const driven = drivenParam(shapeName(state.fractalType));
     if (driven) d[U.shapeParams + driven.slot] += state.paramPhase;
 
-    d[U.marchSteps] = rung.steps;
+    d[U.marchSteps] = state.fine ? 320 : rung.steps;
     d[U.iterations] = rung.iters;
     d[U.fullShading] = rung.shade;
     d[U.qualityScale] = state.qualityScale;
@@ -579,7 +580,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // temporal average), so its march stops at the pixel's footprint. An
     // accumulating one keeps the fixed, finer epsilon: its 96 samples resolve
     // the sub-pixel detail that finds.
-    d[U.coneRadius] = accNow ? 0 : MOVING_CONE_RADIUS;
+    d[U.coneRadius] = state.fine ? -0.2 : accNow ? 0 : MOVING_CONE_RADIUS;
     // Sharpen only what the temporal filter softened.
     d[U.sharpen] = reprojecting ? TEMPORAL_SHARPEN : 0;
     // The moving-edge filter is for frames that really are single-sample. An
@@ -1200,7 +1201,8 @@ export async function initFractalBackground(canvas, options = {}) {
   // The canvas shows it being made, so `cover`, a 2D canvas laid over it, is given the
   // view as it was. Resolves to a Blob, or null if there was nothing to draw.
   const PICTURE_SAMPLES = 48, PICTURE_MS = 6000;
-  async function picture(cover) {
+  // size and samples: for a poster, larger than the screen and with all the time it takes.
+  async function picture(cover, { size = null, samples = PICTURE_SAMPLES } = {}) {
     if (state.posing || state.disposed || !state.gpu) return null;
     await state.gpu.shape(state.fractalType).ready;
     if (state.posing || !renderFrame(performance.now())) return null;
@@ -1210,13 +1212,15 @@ export async function initFractalBackground(canvas, options = {}) {
       cover.hidden = false;
     }
     try {
+      state.fine = !!size;
       return await pose(PRESET_RUNG.high, async () => {
-        if (!await average(PICTURE_SAMPLES, performance.now() + PICTURE_MS)) return null;
+        if (!await average(samples, size ? Infinity : performance.now() + PICTURE_MS)) return null;
         // Read back in the same task as a draw: a WebGPU canvas is blank after that.
         if (!renderFrame(performance.now())) return null;
         return new Promise((done) => { canvas.toBlob(done, 'image/png'); });
-      });
+      }, size);
     } finally {
+      state.fine = false;
       if (cover) cover.hidden = true;
     }
   }
@@ -1941,6 +1945,12 @@ export async function initFractalBackground(canvas, options = {}) {
       state.turnRate = Math.max(0, Number(rate) || 0);
       keepTurning();
       nudgeRender();
+    },
+    // Where the camera stands: angles in radians, and the distance as for setZoom().
+    setOrbit({ yaw, pitch, zoom = 1 }) {
+      Object.assign(state.orbit, { yaw, pitch, tyaw: yaw, tpitch: pitch, vyaw: 0, vpitch: 0 });
+      state.accumSamples = 0;
+      this.setZoom(zoom);
     },
     // Camera distance multiplier (1 = default framing). Also see resetView().
     setZoom(z) {

@@ -78,6 +78,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── mp4.js, gif.js            the two file formats (pure)
 │   ├── sound.js                  what music does to the picture
 │   ├── transition.js             how one shape gives way to the next
+│   ├── shop.js                   posters and the tip button (pure)
 │   ├── wiki.js                   each shape's Wikipedia article (pure)
 │   ├── link.js                   a shape and its colours as a web address (pure)
 │   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
@@ -113,6 +114,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── clip.test.js              the MP4 and GIF files read back correctly
 │   ├── sound.test.js             beats, noise, silence, and safe flashing
 │   ├── transition.test.js        where each transition starts and ends
+│   ├── shop.test.js              nothing shows without somewhere to go
 │   ├── wiki.test.js              every shape has an article
 │   ├── link.test.js              shared links bring everything back, and only that
 │   ├── palette.test.js           palette import/persistence unit tests
@@ -334,7 +336,8 @@ Recommended canvas CSS:
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
 | `setControls(bool)` | Enable orbit and zoom controls independently. |
 | `film({ seconds, fps, size, onFrame, signal })` | Draw a clip that comes back to where it began, a frame at a time, at `size` pixels whatever the screen's. Goes on if the GPU is lost and comes back. |
-| `picture(cover)` | A PNG `Blob` of the view, held still, centred and averaged. `cover`, an optional 2D canvas, shows the view as it was meanwhile. |
+| `picture(cover, { size, samples })` | A PNG `Blob` of the view, held still, centred and averaged. `cover`, an optional 2D canvas, shows the view as it was meanwhile. `size`, in pixels, may be larger than the screen: see [docs/POSTERS.md](docs/POSTERS.md). |
+| `setOrbit({ yaw, pitch, zoom })` | Put the camera in a given place. |
 | `setTurn(rate, asked)` | Keep the orbit view turning at `rate` radians a second or more. A drag sets the direction; `freezeView()` stops it until the next call. Under reduced motion it turns only if `asked`, meaning the viewer requested it. |
 | `setAutoOrbit(bool)` | Hold or resume the ambient view's camera drift. |
 | `setZoom(n)` / `zoomBy(f)` | Set or multiply camera distance; zooming in re-pins the pivot onto the surface. |
@@ -412,6 +415,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - ***Controls*** on the card opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
 - **Change shapes by** (on the card) picks how one shape gives way to the next: a starship voyage, a crossfade, a wave of light, shrink and grow, a fade through black, or a straight cut (`src/transition.js`). Only one shape is ever drawn at a time.
 - **A slider under the colours** changes the shape's own mathematics, on those that have any (`mainParam()`); the rest of its sliders are in the panel.
+- **Posters and a tip button** show in the panel once they have addresses to lead to (`src/shop.js`, [docs/POSTERS.md](docs/POSTERS.md)).
 - **React to music**, the bars beside the colours: the microphone hears what is playing, beats light the shape up and make it swell, the tune carries the colours along, and loud passages turn it faster (`src/sound.js`). Sound is measured as it arrives and never recorded or sent. Flashes stay under three a second.
 - **The W** after the description opens the shape's Wikipedia article, or the closest one there is (`src/wiki.js`).
 - **Make a video**: a 10 second loop without a seam, saved as an MP4 or an animated GIF (`src/clip.js`). It is not recorded from the screen: `film()` draws each frame for its own exact moment, so it is smooth however slow the GPU. The shape makes one turn, and the colours, the pulse and any change of shape each come round a whole number of times. The files are written by `src/mp4.js` and `src/gif.js`; H.264 comes from the browser's own encoder.
