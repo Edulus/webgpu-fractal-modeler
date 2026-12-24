@@ -552,7 +552,8 @@
     #discover-palette i { flex: 1; height: 14px; border-radius: 4px; }
     #discover #discover-recolor { flex: 1; align-self: stretch; display: flex; align-items: center; padding: 6px 8px; }
     #discover-transform { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
-    #discover-transform[hidden] { display: none; }
+    /* A shape with nothing to change keeps the row, so that the card keeps its size. */
+    #discover-transform.none { opacity: 0.35; }
     #discover-transform input { flex: 1; min-width: 0; margin: 0; height: 24px; accent-color: var(--accent); touch-action: none; }
     #discover-transform output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
     #discover-wiki { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: 3px; border-radius: 4px; background: #fff; color: #000; font: 700 12px/1 'Linux Libertine', 'Hoefler Text', Georgia, 'Times New Roman', serif; text-decoration: none; vertical-align: -3px; position: relative; }
@@ -568,7 +569,7 @@
     #discover-progress[hidden] { display: none; }
     #discover-timer { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
     #discover h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; }
-    /* The card grows upwards, so the buttons stay put under the pointer. */
+    #discover > div[aria-live] { display: flow-root; }
     #discover p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
     #discover button {
       padding: 8px 11px;
@@ -602,8 +603,9 @@
     .transition[hidden] { display: none; }
     .transition.veil { background: #05060c; }
     .transition.ring, .transition.sky { mix-blend-mode: screen; }
-    #change-by { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-    #change-by select { flex: 1; min-width: 0; }
+    #change-by { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+    #change-by select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 9px; border: 1px solid var(--panel-border); background: #080a12; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
+    #change-by select:hover { border-color: var(--accent); }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
     #snapshot, #clip, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
     #snapshot::backdrop, #clip::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
@@ -728,7 +730,6 @@
          them at all. Sections visible today open by default, so this reorganises
          the panel without hiding anything that was not already hidden. -->
     <button id="btn-discover" title="See the shapes one after another, in random order, with a word about each">Discover shapes</button>
-    <label id="change-by">Change shapes by <select id="sel-change" aria-label="How one shape gives way to the next"></select></label>
     <details id="sec-shape" open>
       <summary>Shape</summary>
       <!-- Shape menu. Organised by the branch of mathematics that defines each
@@ -1042,6 +1043,7 @@
     <div id="discover-palette"><button id="discover-recolor" aria-label="Change the colours" title="Change the colours"><i></i></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
     <label id="discover-transform"><span></span><input type="range"><output></output></label>
+    <label id="change-by">Change shapes by <select id="sel-change" aria-label="How one shape gives way to the next"></select></label>
     <footer>
       <button id="discover-previous" title="Left arrow key">← Previous</button>
       <span id="discover-count"></span>
@@ -1596,7 +1598,7 @@
         julia: ['Quaternion Julia set',
           'A Julia set built from quaternions, which is four-dimensional, cut down to the three-dimensional slice you can see.'],
         penrose: ['Canonical Apollonian (Descartes)',
-          'The true three-dimensional Apollonian packing. Four mutually touching spheres sit inside a fifth, with the fourth size fixed by Descartes\u2019 circle theorem rather than chosen, and the gaps are filled forever by reflecting in the spheres that touch them.'],
+          'Four spheres touching one another inside a fifth, with the gaps filled forever by reflecting in the spheres around them. Descartes’ circle theorem fixes the size of the fourth.'],
         apollonian: ['Apollonian packing',
           'Spheres dropped into the gaps between spheres, and into the gaps those leave, without end.'],
         spherepack: ['Nested sphere packing',
@@ -1622,11 +1624,11 @@
         envdodec: ['Small stellated dodecahedron',
           'The same construction on a dodecahedron. The spikes are longer than the faces they stand on, by the golden ratio exactly.'],
         hyp534: ['Hyperbolic honeycomb {5,3,4}',
-          'Regular dodecahedra tile hyperbolic space with four cells meeting along every edge. The cells are equal in hyperbolic space; their apparent shrinking comes from projecting that infinite space into a finite ball.'],
+          'Regular dodecahedra tiling hyperbolic space, four of them around every edge. They are all the same size; they seem to shrink because an infinite space is projected into a ball.'],
         hyp435: ['Hyperbolic honeycomb {4,3,5}',
           'Regular cubes tile hyperbolic space with five cells meeting along every edge, an arrangement impossible in ordinary Euclidean space.'],
         hyp534t: ['Truncated {5,3,4}',
-          'A truncated form of the {5,3,4} dodecahedral honeycomb, made by slicing every vertex from every cell. Each dodecahedron becomes a truncated dodecahedron with decagonal faces and new triangles at the cuts.'],
+          'The {5,3,4} honeycomb with every corner of every cell sliced off. Each dodecahedron gains ten-sided faces, with new triangles at the cuts.'],
         hyp534o: ['Omnitruncated {5,3,4}',
           'An omnitruncated form of the {5,3,4} dodecahedral honeycomb, with the generating point moved off all four reflection mirrors so vertices and edges are cut throughout the tessellation.'],
         hyp435t: ['Truncated {4,3,5}',
@@ -1634,47 +1636,47 @@
         hyp435o: ['Omnitruncated {4,3,5}',
           'An omnitruncated form of the {4,3,5} cubic honeycomb, with the generating point moved off all four reflection mirrors so vertices and edges are cut throughout the tessellation.'],
         kleinpack: ['Kleinian sphere packing',
-          'Spheres tangent to one another and to the sphere at infinity, every one the image of a single sphere under a group of reflections. The cells of the honeycomb behind it are ideal dodecahedra, with their corners out at infinity.'],
+          'Spheres touching one another and the sphere at infinity, all of them images of a single sphere under a group of reflections. The honeycomb behind it is made of ideal dodecahedra.'],
         attractor: ['Aizawa attractor',
           'One trajectory, traced for six hundred thousand steps. It never repeats and never escapes, and never quite closes the loop.'],
         engel: ['Engel plesiohedron',
-          'Space filled with copies of one 38-faced solid, which is the most faces such a shape can have. Each is the region of space closest to one point of a repeating pattern, and they are drawn shrunk a little so the joints between them show.'],
+          'Space filled with copies of one 38-faced solid, the most faces known for such a shape. Each is the space closest to one point of a repeating pattern, shrunk a little to show the joints.'],
         cubestack: ['Cube stack',
-          'A solid block built from about a hundred and thirty thousand small cubes, sixty-three to a side. A square well is sunk into the middle of every face, stepping down one cube at a time, so each face is a staircase of concentric square rings falling away to a point. Where two of those wells meet along an edge their rings fold into nested chevrons. It is the ziggurat built in three dimensions instead of as a landscape, and turned inside out: a well rather than a hill.'],
+          'A block of about a hundred and thirty thousand small cubes. A square well steps down into the middle of every face, one cube at a time, and where two wells meet their rings fold into chevrons.'],
         quasicrystal: ['Icosahedral quasicrystal',
-          'Six waves running along the six five-fold axes of an icosahedron, added together; the solid is wherever they add up high enough. Because those axes are set by the golden ratio, the waves never come back into step, so the pattern never repeats however far you travel. It is a real quasicrystal, the structure whose discovery in metal alloys was thought impossible.'],
+          'Six waves along the axes of an icosahedron, added together. The golden ratio keeps them from ever coming back into step, so the pattern never repeats. Real metal alloys do this too.'],
         ziggurat: ['Ziggurat',
-          'A field of cubes whose height steps up once per square ring out from the centre. The rings are square because the distance used is the largest of the two coordinates rather than the diagonal; measuring the diagonal instead would give circular terraces. Seen from low down, the squares stack into chevrons running to the horizon.'],
+          'A field of cubes that steps up once with every square ring out from the centre. Seen from low down, the squares stack into chevrons running to the horizon.'],
         cosmicweb: ['Cosmic Web',
           'A hierarchical volumetric web of filaments and dense knots surrounding vast voids, inspired by the multifractal large-scale structure of the universe.'],
         rossler: ['Rössler attractor',
-          'The simplest strange attractor there is: one curved term in three equations. It winds outwards in a flat spiral, then folds sharply up and back into the middle, and that fold is where the chaos comes from.'],
+          'About the simplest strange attractor: one curved term in three equations. It winds outwards in a flat spiral, then folds sharply back into the middle, and the fold makes the chaos.'],
         thomas: ['Thomas attractor',
-          'Each coordinate is pushed by the sine of the next and gently pulled back to zero, the same rule for all three in turn. That cyclic symmetry is all there is, and it is enough for a trajectory that wanders a lattice of cells forever.'],
+          'Each coordinate is pushed by the sine of the next and gently pulled back to zero. That one rule, the same for all three, is enough for a path that wanders a lattice of cells forever.'],
         halvorsen: ['Halvorsen attractor',
           'Three identical equations, each feeding the next with a squared term. The result has a threefold symmetry about the diagonal, three lobes swept out in turn and never in the same order twice.'],
         dadras: ['Dadras attractor',
           'Two wings joined through the middle, from a system found by searching for simple equations with complicated motion. It switches wings at moments that cannot be predicted however finely you start it.'],
         chen: ['Chen attractor',
-          'Built as a mirror of the Lorenz system: the same kind of quadratic terms, arranged so the feedback runs the other way. It is related to Lorenz without being a disguised copy of it, and its two wings fold more tightly.'],
+          'A mirror of the Lorenz system, with the feedback running the other way. It is related to Lorenz without being a disguised copy of it, and its two wings fold more tightly.'],
         sprott: ['Sprott attractor (case B)',
           'One of the simplest chaotic flows there is, found by a computer search through thousands of three-variable systems for the fewest terms that still never repeat.'],
         rabinovich: ['Rabinovich–Fabrikant attractor',
-          'A model of waves in a medium kept away from equilibrium by an energy supply. Its trajectory loops tightly around two centres and is notoriously sensitive: tiny changes to its constants change its whole shape.'],
+          'A model of waves in a medium kept from equilibrium by a supply of energy. Its path loops tightly around two centres, and tiny changes to its constants change its whole shape.'],
         schwarzp: ['Schwarz P surface',
-          'A minimal surface whose cells are cubes joined at the centres of their faces, so space is split into two identical networks of tubes. Schwarz found it in 1865, a century before anyone needed it for crystals.'],
+          'A minimal surface that splits space into two identical networks of tubes, joined like cubes through their faces. Schwarz found it in 1865, a century before crystals needed it.'],
         schwarzd: ['Schwarz D surface',
           'The diamond surface: it separates space into two interwoven copies of the diamond crystal network. Every point is a saddle, curving up one way and down the other by the same amount.'],
         neovius: ['Neovius surface',
-          'A triply periodic minimal surface with a fatter, more knotted cell than Schwarz P, found by Neovius in 1883. It is drawn here from the standard trigonometric approximation, as all of these periodic surfaces are.'],
+          'A periodic minimal surface with a fatter, more knotted cell than Schwarz P, found by Neovius in 1883. It is drawn here from the standard trigonometric approximation.'],
         iwp: ['Schoen I-WP surface',
           'One of Alan Schoen\u2019s minimal surfaces from 1970, found while working for NASA on lightweight structures. Its name records the two lattices it separates: body-centred (I) and the wrapped package (WP).'],
         kleinbottle: ['Klein bottle',
-          'A bottle with one side: follow its wall and you pass from outside to inside without crossing an edge. In four dimensions it need not cut through itself; in ours the neck has to. The windows let you see where it goes.'],
+          'A bottle with one side: follow its wall and you pass from outside to inside without crossing an edge. In four dimensions it need not cut through itself; in ours the neck has to.'],
         boy: ['Boy\u2019s surface',
           'A disc whose edge is glued to itself, each point to the one opposite. Hilbert set Werner Boy to prove this could not be done smoothly in three dimensions; in 1901 Boy found this instead.'],
         roman: ['Roman surface',
-          'Steiner found it in Rome in 1844. Like Boy\u2019s surface it is a disc with opposite edge points glued, but it is pinched at six points. The slider carries it into Boy\u2019s surface, where the pinches are gone.'],
+          'Steiner found it in Rome in 1844. Like Boy’s surface it is a disc with opposite edge points glued, but pinched at six points. The slider carries one into the other.'],
         enneper: ['Enneper\u2019s surface',
           'A soap-film surface from 1864, with one of the simplest formulas of any. Near the middle it is a saddle; followed further out, its wings curl over and pass through each other.'],
         dini: ['Dini\u2019s surface',
@@ -1682,15 +1684,15 @@
         helicoid: ['Helicoid to catenoid',
           'A spiral ramp that bends into the soap film between two rings, and back. No part is stretched or torn on the way, and at every moment it is a minimal surface.'],
         costa: ['Costa\u2019s surface',
-          'A soap-film surface with three openings to infinity that never crosses itself, found by Celso Costa in 1982. For two centuries only the plane, the catenoid and the helicoid had been known to do that so simply.'],
+          'A soap-film surface with three openings to infinity that never crosses itself, found by Celso Costa in 1982. For two centuries only three such simple surfaces had been known.'],
         calabiyau: ['Calabi\u2013Yau cross-section',
-          'A slice of the six-dimensional shapes in which string theory folds up its extra dimensions, from the equation z\u2081\u207f + z\u2082\u207f = 1. It lives in four dimensions and turns there. Each colour is a set of matching patches.'],
+          'A slice of the six-dimensional shapes in which string theory folds up its extra dimensions. It lives in four dimensions and turns there. Each colour is a set of matching patches.'],
         lidinoid: ['Lidinoid',
           'A close relative of the gyroid, found by Sven Lidin in 1990. It is drawn here from the standard trigonometric approximation, which follows the true minimal surface closely.'],
         fischerkoch: ['Fischer–Koch S surface',
-          'One of the periodic surfaces found by the crystallographers Werner Fischer and Elke Koch in the 1980s. Its two sides are identical, twisting channels, drawn here from the standard trigonometric approximation.'],
+          'A periodic surface found by the crystallographers Werner Fischer and Elke Koch in the 1980s. Its two sides are identical, twisting channels.'],
         chmutov: ['Chmutov surface',
-          'Three copies of one wave-like polynomial, one along each axis, added together. Here it is pinched into lobes that touch only at points, 54 of them; raise the level and the points open into smooth necks.'],
+          'Three copies of one wave-like polynomial, one along each axis, added together. Here it is pinched into lobes that touch at 54 points; raise the level and they open into necks.'],
         cayley: ['Cayley nodal cubic',
           'The cubic surface with four cone points, the most any cubic surface can carry. The four points sit at the corners of a tetrahedron, where three of its face planes meet.'],
         clebsch: ['Clebsch diagonal cubic',
@@ -1714,7 +1716,7 @@
         cantordust: ['Cantor dust',
           'The middle third removed along every axis, then from what remains, without end. In three dimensions what survives is a cloud of points with no two of them joined.'],
         stellafractal: ['Stella octangula fractal',
-          'A stella octangula made of smaller stellae, one at its centre and one at each of its eight points, and each of those made the same way. Carried on forever the stars would merge into the solid cube the first one fits inside, so it is shown after two or three rounds.'],
+          'A stella octangula made of smaller ones: one at its centre, one at each of its eight points, and each of those made the same way. Carried on forever, they would merge into a solid cube.'],
         kifs: ['Kaleidoscopic IFS',
           'Space folded into one chamber of the cube\u2019s mirror group, twisted, and scaled away from a corner, over and over. The kaleidoscope multiplies a single chamber into the whole ornament.'],
         cubichc: ['Cubic honeycomb',
@@ -1726,7 +1728,7 @@
         kelvinhc: ['Bitruncated cubic honeycomb',
           'Kelvin\u2019s answer to the foam problem: truncated octahedra filling space, the cells of body-centred cubic packing. It was the best known division of space into equal cells for a century.'],
         hyperboloid: ['Hyperboloid of one sheet',
-          'A curved surface made entirely of straight lines: two families of them, every line of one family crossing every line of the other. Cooling towers are built this way because straight beams are easy to make.'],
+          'A curved surface made entirely of straight lines, in two families that cross each other. Cooling towers are built this way because straight beams are easy to make.'],
         hypar: ['Hyperbolic paraboloid',
           'The saddle: it curves up along one diagonal and down along the other, yet every line parallel to the square\u2019s edges lies flat on it. A Pringle has this shape.'],
         horntorus: ['Horn torus',
@@ -1738,11 +1740,11 @@
         genus2: ['Genus-two surface',
           'A surface with two holes, made as a tube around a figure-of-eight curve, the lemniscate of Bernoulli. After the sphere and the torus it is the next surface in the classification.'],
         superquadric: ['Superquadric',
-          'A sphere measured with different rules for distance: squarer around its waist, pinched towards its poles. Two sliders take it through the cube, cylinder, double cone, octahedron and star. Alan Barr introduced the family in 1981 as building blocks for modelling.'],
+          'A sphere with different rules for distance: squarer around its waist, pinched towards its poles. It passes through cube, cylinder, double cone, octahedron and star.'],
         supertoroid: ['Supertoroid',
           'The superquadric\u2019s ring-shaped sibling: one curve carried round another, each free to be a square, a circle, a diamond or a star. With both round it is the ordinary torus.'],
         harmonic: ['Spherical harmonics',
-          'The ways a sphere can ring, as a string has its notes. The same functions give electron orbitals their shapes and describe the Earth\u2019s gravity and the oldest light in the sky. The two colours are the wave\u2019s highs and lows.'],
+          'The ways a sphere can ring, as a string has its notes. The same functions shape electron orbitals and describe the Earth’s gravity. The two colours are the wave’s highs and lows.'],
         hyperboloidone: ['Superhyperboloid of one sheet',
           'The curve of a cooling tower, with its waist and outline free to be square, round, pointed or starred. It belongs to the superquadrics, as the hyperboloid belongs with the sphere.'],
         hyperboloidtwo: ['Superhyperboloid of two sheets',
@@ -1750,13 +1752,13 @@
         tanglecube: ['Tanglecube',
           'One equation of the fourth degree, x\u2074 + y\u2074 + z\u2074 minus five times the squares. Turning up its constant takes it from a dented cube, through one with tunnels in every face, to eight separate blobs.'],
         supershape: ['Supershape',
-          'One formula for starfish, flowers, shells and seed pods. The botanist Johan Gielis published it in 2003, after noticing that a small change to the equation of a circle covers a great many forms found in nature.'],
+          'One formula for starfish, flowers, shells and seed pods, published in 2003 by the botanist Johan Gielis. It is a small change to the equation of a circle.'],
         cell8: ['Tesseract',
-          'The four-dimensional cube: eight cubes folded together so that every face is shared by two. Only its shadow fits in our space, and as it turns in 4D the inner cube swells, passes through the outer one and becomes it.'],
+          'The four-dimensional cube: eight cubes folded together so that every face is shared by two. Only its shadow fits in our space, and as it turns in 4D the inner cube becomes the outer one.'],
         cell24: ['24-cell',
           'Twenty-four octahedra, six at every corner. It is the one regular solid of four dimensions with no counterpart in any other, and it fills 4D space without gaps.'],
         cell120: ['120-cell',
-          'One hundred and twenty dodecahedra closed up into a single shape with 600 corners and 1,200 edges: the dodecahedron\u2019s relative in four dimensions. All of its struts are the same length; only the projection makes them differ.'],
+          'One hundred and twenty dodecahedra closed up into a single shape: the dodecahedron’s relative in four dimensions. All its struts are the same length; only the projection makes them differ.'],
         cell600: ['600-cell',
           'Six hundred tetrahedra, twenty around every corner, in the four-dimensional relative of the icosahedron. Its 720 edges trace 72 perfect decagons.'],
         cell16: ['16-cell',
@@ -1764,7 +1766,7 @@
         cell5: ['5-cell',
           'The simplest solid four dimensions allow: five corners, all the same distance apart, which is impossible for more than four in ours.'],
         hopf: ['Hopf fibration',
-          'Heinz Hopf\u2019s discovery of 1931: the sphere of four-dimensional space separates completely into circles, no two of which touch and every two of which are linked. They gather into nested doughnuts, four of them drawn here.'],
+          'Heinz Hopf’s discovery of 1931: a sphere in four dimensions separates completely into circles, no two of which touch and every two of which are linked.'],
         clifford: ['Clifford torus',
           'A doughnut with no curvature at all, which only four dimensions have room for. Every opening is really the same flat square; as it turns, inside and outside change places.'],
         trefoil: ['Trefoil',
@@ -2161,7 +2163,32 @@
           const across = !card.hidden && at.width > view.width * 0.55;
           handle.setViewShift(across ? (view.bottom - at.top) / 2 / view.height : 0);
         };
-        addEventListener('resize', makeRoom);
+
+        // The card is always the size its longest description needs, so that it never moves.
+        // Measured on a copy, out of sight, whenever its width may have changed.
+        let measured = 0;
+        const holdSize = () => {
+          const { width } = card.getBoundingClientRect();
+          if (card.hidden || width === measured) return;
+          measured = width;
+          const copy = card.cloneNode(true), inCopy = (name) => copy.querySelector(`#discover-${name}`);
+          copy.style.visibility = 'hidden';
+          copy.setAttribute('aria-hidden', 'true');
+          const parts = [inCopy('kind').parentElement, inCopy('title').parentElement], most = [0, 0];
+          for (const el of parts) el.style.minHeight = '';
+          card.after(copy);
+          for (const shape of everything) {
+            const { family, type } = locate(catalog, shape), [title, text] = NOTES[shape];
+            inCopy('kind').textContent = `${catalog.families[family].name} · ${catalog.families[family].types[type].label}`;
+            inCopy('title').textContent = title;
+            inCopy('text').replaceChildren(`${text}\u00a0`, Object.assign(document.createElement('a'), { id: 'discover-wiki', textContent: 'W' }));
+            parts.forEach((el, i) => { most[i] = Math.max(most[i], el.getBoundingClientRect().height); });
+          }
+          copy.remove();
+          [part('kind').parentElement, part('title').parentElement].forEach((el, i) => { el.style.minHeight = `${Math.ceil(most[i])}px`; });
+        };
+        addEventListener('resize', () => { holdSize(); makeRoom(); });
+        document.fonts?.ready.then(() => { measured = 0; holdSize(); makeRoom(); });
 
         const describe = () => {
           const { family, type } = locate(catalog, deck.current);
@@ -2178,6 +2205,7 @@
           part('previous').disabled = !deck.hasPrevious;
           showPalette();
           showHearts();
+          holdSize();
           restartTimer();
           // Get the next one ready once this one is up, not while it is starting.
           const shown = deck.current;
@@ -2191,8 +2219,14 @@
         const transform = part('transform'), [transformName, transformSlider, transformValue] = transform.children;
         const showTransform = () => {
           const p = mainParam(deck.current);
-          transform.hidden = !p;
-          if (!p) return;
+          transform.classList.toggle('none', !p);
+          transformSlider.disabled = !p;
+          if (!p) {
+            transformName.textContent = 'Nothing to adjust';
+            transformValue.textContent = transformSlider.title = '';
+            Object.assign(transformSlider, { min: 0, max: 1, value: 0, ariaLabel: 'This shape has nothing to adjust' });
+            return;
+          }
           const live = handle.info.shapeParams, range = effectiveRange(deck.current, p.key, live) || p;
           Object.assign(transformSlider, { min: range.min, max: range.max, step: p.step, title: 'Double-click to put it back', ariaLabel: p.label });
           transformSlider.value = live[p.key] ?? p.default;
@@ -2311,7 +2345,7 @@
         part('next').addEventListener('click', () => step('next'));
         part('previous').addEventListener('click', () => step('previous'));
         addEventListener('keydown', (e) => {
-          if (e.target === transformSlider && e.key !== 'Escape') return;
+          if (e.target.matches?.('input, select') && e.key !== 'Escape') return;
           if (document.body.classList.contains('filming')) return;
           if (card.hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
           const act = { ArrowRight: () => step('next'), ArrowLeft: () => step('previous'), Escape: () => setOpen(false) }[e.key];
