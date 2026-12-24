@@ -23,6 +23,10 @@ export const MESH_STYLES = {
   superquadric: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
   supertoroid: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
   supershape: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  harmonic: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
+  hyperboloidone: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  hyperboloidtwo: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  tanglecube: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
   // One-sided surfaces: there are no two faces to colour differently.
   kleinbottle: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
   boy: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
@@ -55,7 +59,7 @@ struct Vertex {
   @location(0) p : vec4<f32>,
   @location(1) tu : vec4<f32>,
   @location(2) tv : vec4<f32>,
-  @location(3) grid : vec4<f32>,       // grid coordinates, tone, spare
+  @location(3) grid : vec4<f32>,       // grid coordinates, tone, third grid coordinate
   @location(4) open : vec2<f32>,       // sky seen from either side
 };
 
@@ -63,7 +67,7 @@ struct Varying {
   @builtin(position) @invariant clip : vec4<f32>,
   @location(0) pos : vec3<f32>,
   @location(1) normal : vec3<f32>,
-  @location(2) grid : vec3<f32>,
+  @location(2) grid : vec4<f32>,
   @location(3) open : vec2<f32>,
 };
 
@@ -72,7 +76,7 @@ fn vs_mesh(v : Vertex) -> Varying {
   var out : Varying;
   out.pos = place(v.p);
   out.normal = normalize(cross(place(v.tu), place(v.tv)));
-  out.grid = v.grid.xyz;
+  out.grid = v.grid;
   out.open = v.open;
   // The raymarch's own camera, run backwards, with the same subpixel offset.
   let b = cameraBasis(u.camPos, u.camTarget, u.yaw);
@@ -100,7 +104,7 @@ fn lightSpace(p : vec3<f32>) -> vec3<f32> {
 fn vs_shadow(v : Vertex) -> Varying {
   var out : Varying;
   out.pos = place(v.p);
-  out.grid = v.grid.xyz;
+  out.grid = v.grid;
   out.clip = vec4<f32>(lightSpace(out.pos), 1.0);
   return out;
 }
@@ -109,7 +113,7 @@ fn vs_shadow(v : Vertex) -> Varying {
 // a rounded opening in every cell of the grid.
 @fragment
 fn fs_depth(in : Varying) {
-  let q = abs(fract(in.grid.xy) - 0.5) * 2.0;
+  let q = abs(fract(in.grid.xyw) - 0.5) * 2.0;
   let q2 = q * q;
   if (dot(in.pos, in.pos) > ${style.clip} * ${style.clip}
       || sqrt(dot(q2, q2)) < shapeParam(3u) * shapeParam(3u)) { discard; }

@@ -678,7 +678,11 @@
         <optgroup label="Superquadrics and supershapes" data-family="Surfaces">
           <option value="superquadric">Superquadric</option>
           <option value="supertoroid">Supertoroid</option>
+          <option value="hyperboloidone">Superhyperboloid, one sheet</option>
+          <option value="hyperboloidtwo">Superhyperboloid, two sheets</option>
           <option value="supershape">Supershape</option>
+          <option value="harmonic">Spherical harmonics</option>
+          <option value="tanglecube">Tanglecube</option>
         </optgroup>
         <optgroup label="Regular 4D polytopes" data-family="Higher dimensions">
           <option value="cell8">Tesseract (8-cell)</option>
@@ -1445,6 +1449,14 @@
           'A sphere measured with different rules for distance: squarer around its waist, pinched towards its poles. Two sliders take it through the cube, cylinder, double cone, octahedron and star. Alan Barr introduced the family in 1981 as building blocks for modelling.'],
         supertoroid: ['Supertoroid',
           'The superquadric\u2019s ring-shaped sibling: one curve carried round another, each free to be a square, a circle, a diamond or a star. With both round it is the ordinary torus.'],
+        harmonic: ['Spherical harmonics',
+          'The ways a sphere can ring, as a string has its notes. The same functions give electron orbitals their shapes and describe the Earth\u2019s gravity and the oldest light in the sky. The two colours are the wave\u2019s highs and lows.'],
+        hyperboloidone: ['Superhyperboloid of one sheet',
+          'The curve of a cooling tower, with its waist and outline free to be square, round, pointed or starred. It belongs to the superquadrics, as the hyperboloid belongs with the sphere.'],
+        hyperboloidtwo: ['Superhyperboloid of two sheets',
+          'Change one sign in the hyperboloid\u2019s equation and it parts into two bowls, back to back. With the tips round it is the shape of the mirrors in many telescopes.'],
+        tanglecube: ['Tanglecube',
+          'One equation of the fourth degree, x\u2074 + y\u2074 + z\u2074 minus five times the squares. Turning up its constant takes it from a dented cube, through one with tunnels in every face, to eight separate blobs.'],
         supershape: ['Supershape',
           'One formula for starfish, flowers, shells and seed pods. The botanist Johan Gielis published it in 2003, after noticing that a small change to the equation of a circle covers a great many forms found in nature.'],
         cell8: ['Tesseract',
@@ -1645,7 +1657,9 @@
               hint.textContent = range.locked
                 ? `locked at ${Number(range.lockedAt).toFixed(3)} — needs ${range.lockedByLabel} ≥ ${range.needs}`
                 : range.cappedBy
-                  ? `max ${Number(range.max).toFixed(3)} — held below ${range.cappedByLabel}`
+                  ? (p.integer
+                    ? `max ${range.max} — cannot exceed ${range.cappedByLabel}`
+                    : `max ${Number(range.max).toFixed(3)} — held below ${range.cappedByLabel}`)
                   : '';
             });
           }

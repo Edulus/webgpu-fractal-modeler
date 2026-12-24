@@ -12,7 +12,7 @@
 const { PI, cos, sin, cosh, sinh, sqrt, abs, hypot, exp, min, max } = Math;
 const TAU = 2 * PI;
 
-// position 4, tangent 4, tangent 4, grid coordinates 2, tone, spare, occlusion 2
+// position 4, tangent 4, tangent 4, grid coordinates 2, tone, third grid coordinate, occlusion 2
 // (seen from the side the normal points to, and from the other).
 export const VERTEX_FLOATS = 18;
 
@@ -141,6 +141,37 @@ export function superPoint(profile, outline, hole, s, r) {
   };
 }
 
+// Barr's hyperboloids: the same outline swept along a hyperbola instead. at runs from
+// -1 to 1 along it.
+//   one sheet:  ring^(2/e) - height^(2/e) = 1, cut at height +-size
+//   two sheets: height^(2/e) - ring^(2/e) = 1, cut at ring = size, one sheet a side
+export function hyperPoint(profile, outline, sheets, size, s, at, side = 1) {
+  const near = abs(at) * size, far = (1 + near ** (2 / profile)) ** (profile / 2);
+  // Both slopes over the larger one, which would otherwise overflow.
+  const slope = near > 1e-9 ? (near / far) ** (2 / profile - 1) : 0;
+  const b = superCircle(outline, s), sign = Math.sign(at) * side;
+  return sheets === 1
+    ? { p: [far * b.c, near * sign, far * b.d], n: unit([b.nc, -slope * sign, b.nd]) }
+    : { p: [near * b.c, far * side, near * b.d], n: unit([-slope * b.nc, side, -slope * b.nd]) };
+}
+
+// ---- Spherical harmonics ---------------------------------------------------------
+// The real harmonic of degree l and order m in direction d, not normalised.
+export function harmonic(l, m, [x, y, z]) {
+  // sin^m times cos(m longitude) is the real part of (x + iz)^m.
+  let re = 1, im = 0;
+  for (let i = 0; i < m; i++) [re, im] = [re * x - im * z, re * z + im * x];
+  // What is left of the Legendre function, by its recurrence in the degree.
+  let below = 0, value = 1;
+  for (let k = m + 1; k <= l; k++) [below, value] = [value, ((2 * k - 1) * y * value - (k + m - 1) * below) / (k - m)];
+  return re * value;
+}
+
+// ---- Tanglecube ------------------------------------------------------------------
+export const tangle = (c, [x, y, z]) => x ** 4 + y ** 4 + z ** 4 - 5 * (x * x + y * y + z * z) + c;
+// Fits the corners, the furthest points, to the frame while the cube is closed.
+export const tangleScale = (c) => min(1 / 2.35, 1.48 / sqrt((15 + sqrt(225 - 12 * min(c, 18.75))) / 2));
+
 // ---- Supershape ------------------------------------------------------------------
 // Gielis's formula: a radius for each direction, repeating `points` times round.
 export function superRadius(points, spread, bulge, angle) {
@@ -156,15 +187,20 @@ export function supershapePoint({ points, layers, spread, bulge }, a, b) {
 class Mesh {
   constructor() { this.v = []; this.i = []; }
 
+  // { p, tu, tv, grid, tone }. A third grid coordinate is for shapes with no natural
+  // grid on them, whose windows are cut from a lattice in space.
+  vertex({ p, tu, tv, grid, tone }) {
+    const four = (a) => [a[0], a[1], a[2], a[3] ?? 0];
+    this.v.push(...four(p), ...four(tu), ...four(tv), grid[0], grid[1], tone, grid[2] ?? 0.5, 1, 1);
+  }
+
   // A grid of (columns + 1) x (rows + 1) points. at(s, t), with s and t from 0 to 1,
-  // returns { p, tu, tv, grid, tone }.
+  // returns a vertex.
   patch(columns, rows, at) {
     const first = this.v.length / VERTEX_FLOATS;
     for (let j = 0; j <= rows; j++) {
       for (let i = 0; i <= columns; i++) {
-        const { p, tu, tv, grid, tone } = at(i / columns, j / rows);
-        const four = (a) => [a[0], a[1], a[2], a[3] ?? 0];
-        this.v.push(...four(p), ...four(tu), ...four(tv), grid[0], grid[1], tone, 0, 1, 1);
+        this.vertex(at(i / columns, j / rows));
       }
     }
     for (let j = 0; j < rows; j++) {
@@ -262,7 +298,117 @@ function superSolid(mesh, { profile, outline, hole = 0 }) {
   });
 }
 
+function hyperboloid(mesh, sheets, profile, outline, size) {
+  // Even spacing, with a grid line at 1, where a square profile has its corner.
+  const cells = 48, corner = size > 1 ? Math.round(cells / size) / cells : 1;
+  const place = (t) => {
+    if (size <= 1) return t;
+    return t < corner ? t / corner / size : 1 / size + (1 - 1 / size) * (t - corner) / (1 - corner);
+  };
+  const far = (1 + size ** (2 / profile)) ** (profile / 2), bend = superCircle(outline, 0.125);
+  const rim = max(1, hypot(bend.c, bend.d)), scale = 1.35 / hypot(size, far * (sheets === 1 ? rim : 1), 0);
+  const sides = sheets === 1 ? [0] : [1, -1];
+  for (const side of sides) {
+    mesh.patch(160, sheets === 1 ? 2 * cells : cells, (s, r) => {
+      const t = sheets === 1 ? 2 * r - 1 : r;
+      const { p, n } = hyperPoint(profile, outline, sheets, size, s, Math.sign(t) * place(abs(t)), side || 1);
+      return {
+        p: lean(p, 0.45).map((c) => c * scale), ...across(lean(n, 0.45)),
+        grid: [s * 32, r * (sheets === 1 ? 16 : 8)],
+        tone: sheets === 1 ? 0.2 + 0.4 * abs(t) : 0.2 + 0.3 * t + (side < 0 ? 0.3 : 0),
+      };
+    });
+  }
+}
+
+// The surface f = 0 inside a cube of half-width `reach`, for an f that is unchanged by
+// flipping any axis: one eighth is cut into tetrahedra and the rest mirrored, so the
+// eighths meet exactly.
+function mirroredSurface(mesh, f, gradient, reach, cells, vertex) {
+  const N = cells + 1, step = reach / cells;
+  const id = (i, j, k) => i + N * (j + N * k);
+  const where = (n) => [n % N, Math.floor(n / N) % N, Math.floor(n / N / N)].map((c) => c * step);
+  const value = new Float64Array(N ** 3).map((_, n) => f(where(n)));
+  const points = [], triangles = [], known = new Map();
+  const cut = (a, b) => {
+    const key = min(a, b) * N ** 3 + max(a, b);
+    if (!known.has(key)) {
+      const p = where(a), q = where(b);
+      let lo = 0, hi = 1, t = 0;
+      for (let i = 0; i < 24; i++) {
+        t = (lo + hi) / 2;
+        if ((f(p.map((c, k) => c + (q[k] - c) * t)) < 0) === (value[a] < 0)) lo = t; else hi = t;
+      }
+      known.set(key, points.length);
+      points.push(p.map((c, k) => c + (q[k] - c) * t));
+    }
+    return known.get(key);
+  };
+  // Six tetrahedra round the diagonal of each cell; neighbours share their faces.
+  const PATHS = [[1, 3], [1, 5], [2, 3], [2, 6], [4, 5], [4, 6]];
+  for (let k = 0; k < cells; k++) for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
+    const at = (c) => id(i + (c & 1), j + (c >> 1 & 1), k + (c >> 2));
+    for (const [a, b] of PATHS) {
+      const all = [at(0), at(a), at(b), at(7)];
+      const inside = all.filter((n) => value[n] < 0), outside = all.filter((n) => value[n] >= 0);
+      if (!inside.length || !outside.length) continue;
+      if (inside.length === 2) {
+        const [p, q, r, s] = [cut(inside[0], outside[0]), cut(inside[0], outside[1]), cut(inside[1], outside[1]), cut(inside[1], outside[0])];
+        triangles.push(p, q, r, p, r, s);
+      } else {
+        const [one, three] = inside.length === 1 ? [inside[0], outside] : [outside[0], inside];
+        triangles.push(...three.map((n) => cut(one, n)));
+      }
+    }
+  }
+  for (let flip = 0; flip < 8; flip++) {
+    const first = mesh.v.length / VERTEX_FLOATS, mirror = (v) => v.map((c, k) => (flip >> k & 1 ? -c : c));
+    for (const p of points) mesh.vertex(vertex(mirror(p), unit(mirror(gradient(p)))));
+    for (const t of triangles) mesh.i.push(first + t);
+  }
+}
+
 const BUILDERS = {
+  hyperboloidone: (mesh, { profile, outline, height }) => hyperboloid(mesh, 1, profile, outline, height),
+  hyperboloidtwo: (mesh, { profile, outline, width }) => hyperboloid(mesh, 2, profile, outline, width),
+  harmonic(mesh, { degree: l, order, body }) {
+    const m = min(order, l);
+    const direction = (a, b) => [sin(b) * cos(a), cos(b), sin(b) * sin(a)];
+    // Rows gather on the circles where the wave is zero, or the lobes would be ragged
+    // where they part. Columns do so by being a multiple of 4m.
+    const columns = m ? 4 * m * Math.round(40 / m) : 160, rows = 128;
+    const wave = (b) => harmonic(l, m, direction(0, b));
+    const colatitude = Array.from({ length: rows + 1 }, (_, j) => j / rows * PI);
+    let peak = 0;
+    for (let j = 0; j < 2000; j++) peak = max(peak, abs(wave(j / 2000 * PI)));
+    for (let j = 1; j < rows - 1; j++) {
+      let lo = j / rows * PI, hi = (j + 1) / rows * PI;
+      if (wave(lo) * wave(hi) >= 0) continue;
+      for (let i = 0; i < 40; i++) { const c = (lo + hi) / 2; if (wave(lo) * wave(c) > 0) lo = c; else hi = c; }
+      colatitude[lo * rows / PI - j < 0.5 ? j : j + 1] = lo;
+    }
+    const height = (d) => body + (1 - body) * harmonic(l, m, d) / peak;
+    mesh.patch(columns, rows, (s, r) => {
+      const d = direction(s * TAU, colatitude[Math.round(r * rows)]), size = height(d);
+      // A height over the sphere has normal height * d - its slope.
+      const { tu, tv } = across(d), h = 1e-5;
+      const slope = [tu, tv].map((t) => (height(unit(d.map((c, k) => c + h * t[k]))) - height(unit(d.map((c, k) => c - h * t[k])))) / (2 * h));
+      const n = unit(d.map((c, k) => size * c - slope[0] * tu[k] - slope[1] * tv[k]));
+      return {
+        p: lean(d, 0.5).map((c) => 1.25 * abs(size) * c), ...across(lean(n, 0.5)),
+        grid: [s * 32, r * 16], tone: 0.4 + 0.3 * (size - body) / (1 - body),
+      };
+    });
+  },
+  tanglecube(mesh, { openness: c }) {
+    const gradient = (p) => p.map((x) => 4 * x ** 3 - 10 * x);
+    // The furthest any point reaches along an axis, where the other two are deepest.
+    const reach = sqrt(2.5 + sqrt(max(0, 18.75 - c))) * 1.01, scale = tangleScale(c);
+    mirroredSurface(mesh, (p) => tangle(c, p), gradient, reach, 19, (p, n) => ({
+      p: lean(p, 0.45).map((x) => x * scale), ...across(lean(n, 0.45)),
+      grid: p.map((x) => x * 2.2), tone: 0.1 + 0.27 * hypot(...p) / 1.6,
+    }));
+  },
   superquadric: superSolid,
   supertoroid: superSolid,
   supershape(mesh, values) {
@@ -352,6 +498,10 @@ const BUILT_FROM = {
   calabiyau: ['degree'],
   superquadric: ['profile', 'outline'],
   supertoroid: ['profile', 'outline', 'hole'],
+  harmonic: ['degree', 'order', 'body'],
+  hyperboloidone: ['profile', 'outline', 'height'],
+  hyperboloidtwo: ['profile', 'outline', 'width'],
+  tanglecube: ['openness'],
   supershape: ['points', 'layers', 'spread', 'bulge'],
 };
 

@@ -20,8 +20,9 @@
 //   relational must satisfy a condition involving another parameter of the same
 //              shape (`rel`). Enforced twice -- clamped here AND in the shader
 //              -- because the estimator must never be handed an invalid pair
-//              however the uniform came to hold it. Two forms exist:
+//              however the uniform came to hold it. Three forms exist:
 //                rel.below   -- must stay under a sibling's value.
+//                rel.atMost  -- may reach a sibling's value but not pass it.
 //                rel.locksTo -- is pinned to one value entirely unless a
 //                               sibling meets a threshold (`rel.unless`). This
 //                               is for a parameter whose whole VALIDITY, not
@@ -183,6 +184,71 @@ export const SHAPE_PARAMS = {
       constraint: { kind: 'free' },
       note: 'The radius of the hole, taking half the width of the ring as 1. The whole is '
           + 'scaled to stay the same size. At 0 the sides would meet in the middle.',
+    },
+    windows(0),
+  ],
+  harmonic: [
+    {
+      slot: 0, key: 'degree', label: 'Degree',
+      min: 1, max: 9, step: 1, default: 5, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How many waves fit round the sphere, called l. In an atom, 1, 2 and 3 are the '
+          + 'p, d and f orbitals. Above 9 the lobes are too many to tell apart.',
+    },
+    {
+      slot: 1, key: 'order', label: 'Order',
+      min: 0, max: 9, step: 1, default: 3, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'relational', rel: { atMost: 'degree' } },
+      note: 'How many of those waves run round the axis, called m, so it can never exceed '
+          + 'the degree. At 0 the shape is stacked rings; at the most it is a flower.',
+    },
+    {
+      slot: 2, key: 'body', label: 'Body',
+      min: 0, max: 0.95, step: 0.01, default: 0,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'At 0 only the lobes, as chemists draw orbitals. Raising it adds a sphere under '
+          + 'the waves, until they are ripples on a ball. At 1 there would be no waves.',
+    },
+    windows(0),
+  ],
+  hyperboloidone: [
+    corners(0, 'profile', 'Waist', 'at the waist', 1),
+    corners(1, 'outline', 'Outline', 'from above', 1.7),
+    {
+      slot: 2, key: 'height', label: 'Height',
+      min: 0.4, max: 4, step: 0.01, default: 1.8,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'Where the surface is cut off, above and below, taking the waist as 1 wide. The '
+          + 'whole is scaled to stay the same size. The surface itself never ends.',
+    },
+    windows(0),
+  ],
+  hyperboloidtwo: [
+    corners(0, 'profile', 'Tips', 'at the tips', 1),
+    corners(1, 'outline', 'Outline', 'from above', 1.7),
+    {
+      slot: 2, key: 'width', label: 'Width',
+      min: 0.4, max: 4, step: 0.01, default: 1.8,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How wide each bowl grows before it is cut off, taking half the gap between the '
+          + 'tips as 1. The whole is scaled to stay the same size.',
+    },
+    windows(0),
+  ],
+  tanglecube: [
+    {
+      slot: 0, key: 'openness', label: 'Openness',
+      min: -10, max: 18, step: 0.1, default: 11.8,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The constant in the equation. Below 6.25 the cube is closed; from there to '
+          + '12.5 tunnels run through every face; above that it is eight separate blobs, '
+          + 'which vanish at 18.75.',
     },
     windows(0),
   ],
@@ -582,11 +648,12 @@ export function effectiveRange(shape, key, values) {
 
   let max = p.max;
   let cappedBy = null;
-  if (rel?.below !== undefined && values?.[rel.below] !== undefined) {
-    const limit = Number(values[rel.below]) - REL_MARGIN;
+  const sibling = rel?.below ?? rel?.atMost;
+  if (sibling !== undefined && values?.[sibling] !== undefined) {
+    const limit = Number(values[sibling]) - (rel.below ? REL_MARGIN : 0);
     if (limit < max) {
       max = Math.max(p.min, limit);
-      cappedBy = rel.below;
+      cappedBy = sibling;
     }
   }
   return {
@@ -632,6 +699,7 @@ export function clampParams(shape, values) {
       out[p.key] = Math.min(out[p.key], out[rel.below] - REL_MARGIN);
       out[p.key] = Math.max(out[p.key], p.min);
     }
+    if (rel.atMost !== undefined) out[p.key] = Math.max(p.min, Math.min(out[p.key], out[rel.atMost]));
   }
   return out;
 }
