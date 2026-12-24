@@ -1796,7 +1796,7 @@
         let deck = null, allShapes = null, only = false;
         let palettes = null, unsaved = null;
         let playing = false, timer = null;
-        let shiftBefore = null;
+        let before = null;   // the shift and pulse settings to put back
 
         // ---- Auto-play: the bar across the top of the card is the clock.
         const restartTimer = () => {
@@ -1835,11 +1835,11 @@
           return [...selPalette.options].map((o) => o.value).filter((key) => !psychedelic.includes(key)
             && paletteVariety(key.startsWith('saved:') ? saved[key.slice(6)] : previewColors(key)) >= VARIED);
         };
-        const setShift = (value) => {
-          const speed = document.getElementById('cycle-speed');
-          speed.value = value;
-          speed.dispatchEvent(new Event('input'));
-        };
+        const shift = document.getElementById('cycle-speed'), pulse = document.getElementById('pulse-speed');
+        const setMotion = (values) => [shift, pulse].forEach((slider, i) => {
+          slider.value = values[i];
+          slider.dispatchEvent(new Event('input'));
+        });
         const stepPalette = (way) => {
           if (!selPalette.value && loaded) unsaved = loaded;
           const key = palettes[way]();
@@ -1927,14 +1927,15 @@
           if (!open) {
             setPlaying(false);
             makeRoom();
-            if (shiftBefore !== null) setShift(shiftBefore);
+            if (before) setMotion(before);
             document.getElementById('btn-discover').focus();
             return;
           }
           if (handle.info.fly) btnFly.click();
           // Someone who asked their system for less motion keeps their own setting.
-          shiftBefore = handle.info.reducedMotion ? null : document.getElementById('cycle-speed').value;
-          if (shiftBefore !== null) setShift(document.getElementById('cycle-speed').max);
+          before = handle.info.reducedMotion ? null : [shift.value, pulse.value];
+          // Full shift and a gentle pulse, unless a pulse is already set.
+          if (before) setMotion([shift.max, Number(pulse.value) || 1]);
           // Carry on with the same decks unless something else was picked meanwhile.
           if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
           const others = otherPalettes();
