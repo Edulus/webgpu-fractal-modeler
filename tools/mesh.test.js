@@ -1,6 +1,7 @@
 // The surfaces drawn as triangles: are they the surfaces they claim to be?
 import {
   buildMesh, meshKey, kleinPoint, boyPoint, costaPoint, calabiPoint, VERTEX_FLOATS,
+  superPoint, supershapePoint,
 } from '../src/meshes.js';
 import { meshWGSL, MESH_STYLES } from '../src/shaders/mesh.wgsl.js';
 import { SHAPES } from '../src/shapes.js';
@@ -67,6 +68,48 @@ ok(worst(200, () => {
   }
   ok(residual < 1e-9, 'Calabi-Yau: every point satisfies z1^n + z2^n = 1, for each degree offered');
   ok(tangent < 1e-4, 'Calabi-Yau: the tangents given for shading are tangent');
+}
+
+// ---- Superquadrics and supershapes ----------------------------------------------------
+{
+  let residual = 0, normal = 0;
+  for (let i = 0; i < 3000; i++) {
+    const e1 = 0.1 + 2.9 * random(), e2 = 0.1 + 2.9 * random(), hole = i % 2 ? 0.05 + 2 * random() : 0;
+    const s = random(), r = random(), { p, n } = superPoint(e1, e2, hole, s, r);
+    // Barr's implicit equation, evaluated on the longer side to avoid overflow.
+    const norm = (a, b, e) => { const m = max(abs(a), abs(b)); return m && m * ((abs(a) / m) ** (2 / e) + (abs(b) / m) ** (2 / e)) ** (e / 2); };
+    const rho = norm(p[0], p[2], e2), across = hole ? rho - hole - 1 : rho;
+    residual = max(residual, abs(norm(across, p[1], e1) - 1));
+    const h = 1e-6, near = (ds, dr) => superPoint(e1, e2, hole, s + ds, r + dr).p.map((v, k) => v - p[k]);
+    if (Math.min(...[s * 8, hole ? r * 8 : r * 4].map((x) => abs(x - Math.round(x)))) < 0.02) continue;
+    for (const d of [near(h, 0), near(0, h)]) if (hypot(...d) > 1e-9) normal = max(normal, abs(dot(d, n)) / hypot(...d));
+  }
+  ok(residual < 1e-9, 'superquadric and supertoroid: every point satisfies the implicit equation');
+  ok(normal < 1e-2, `superquadric and supertoroid: the normals are normal (${normal.toExponential(1)})`);
+}
+ok(worst(300, () => {
+  const v = { points: Math.floor(13 * random()), layers: Math.floor(13 * random()), spread: 0.4 + 3 * random(), bulge: 0.2 + 3 * random() };
+  const b = (random() - 0.5) * PI, a = TAU * random(), p = supershapePoint(v, a, b);
+  const turn = TAU / (v.points || 1), q = supershapePoint(v, a + turn, b);
+  const back = [q[0] * cos(turn) + q[2] * sin(turn), q[1], q[2] * cos(turn) - q[0] * sin(turn)];
+  return dist(back, p) / hypot(...p);
+}) < 1e-6, 'supershape: closes up, and repeats once for each point');
+for (const name of ['superquadric', 'supertoroid', 'supershape']) {
+  const list = paramsFor(name).filter((p) => p.key !== 'windows'), base = defaultsFor(name);
+  let bad = 0, wide = 0;
+  for (let c = 0; c < 2 ** list.length; c++) {
+    const values = { ...base };
+    list.forEach((p, k) => { values[p.key] = (c >> k) & 1 ? p.max : p.min; });
+    const { vertices: v } = buildMesh(name, values);
+    for (let i = 0; i < v.length; i += VERTEX_FLOATS) {
+      const n = [v[i + 5] * v[i + 10] - v[i + 6] * v[i + 9], v[i + 6] * v[i + 8] - v[i + 4] * v[i + 10], v[i + 4] * v[i + 9] - v[i + 5] * v[i + 8]];
+      const size = hypot(...n);
+      if (!(size > 1e-3)) bad++;
+      wide = max(wide, hypot(v[i], v[i + 1], v[i + 2]));
+    }
+  }
+  ok(bad === 0 && wide < 2, `${name}: sound with every slider at either end (reaches ${wide.toFixed(2)})`);
+  ok(list.every((p) => meshKey(name, base) !== meshKey(name, { ...base, [p.key]: p.min })), `${name}: every slider rebuilds the mesh`);
 }
 
 // ---- What is handed to the GPU ---------------------------------------------------

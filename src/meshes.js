@@ -110,6 +110,48 @@ export function calabiPoint(n, k1, k2, x, y) {
   return { p: [...z1, ...z2], tu: t, tv: [-t[1], t[0], -t[3], t[2]] };
 }
 
+// ---- Superquadrics ---------------------------------------------------------------
+// A circle with its corners moved: (|cos|^e, |sin|^e). e near 0 is a square, 1 a
+// circle, 2 a diamond, and beyond that a star. s runs 0..1 once round, evenly by
+// direction, with a sample landing on every corner a grid divisible by 8 can hit.
+// c, d are the point; nc, nd the parts of the normal, and 0 on the axes, where a star
+// has a cusp and points straight out.
+export function superCircle(e, s) {
+  const eighth = ((s * 8) % 8 + 8) % 8, k = Math.floor(eighth), f = eighth - k;
+  const t = Math.tan((k % 2 ? 1 - f : f) * PI / 4);           // short side over long
+  const w = Math.atan(t ** (1 / e));
+  const long = cos(w) ** e, small = sin(w);
+  const point = [long, long * t], normal = [cos(w) ** (2 - e), small > 1e-9 ? small ** (2 - e) : 0];
+  const swap = k % 4 === 1 || k % 4 === 2;
+  const sx = k >= 2 && k < 6 ? -1 : 1, sy = k >= 4 ? -1 : 1;
+  const place = ([a, b]) => (swap ? [sx * b, sy * a] : [sx * a, sy * b]);
+  const [c, d] = place(point), [nc, nd] = place(normal);
+  return { c, d, nc, nd };
+}
+
+// Barr's solids of 1981: a profile swept round an outline, each a supercircle. With
+// hole = 0 this is the superquadric; otherwise a ring whose hole has that radius,
+// taking the profile's width as 1.
+export function superPoint(profile, outline, hole, s, r) {
+  const a = superCircle(profile, hole ? r : r / 2 - 0.25), b = superCircle(outline, s);
+  const ring = hole ? hole + 1 + a.c : a.c;
+  return {
+    p: [ring * b.c, a.d, ring * b.d],
+    n: unit([a.nc * b.nc, a.nd, a.nc * b.nd]),
+  };
+}
+
+// ---- Supershape ------------------------------------------------------------------
+// Gielis's formula: a radius for each direction, repeating `points` times round.
+export function superRadius(points, spread, bulge, angle) {
+  const t = points * angle / 4;
+  return (abs(cos(t)) ** bulge + abs(sin(t)) ** bulge) ** (-1 / spread);
+}
+export function supershapePoint({ points, layers, spread, bulge }, a, b) {
+  const r = superRadius(points, spread, bulge, a), q = superRadius(layers, spread, bulge, b);
+  return [r * cos(a) * q * cos(b), q * sin(b), r * sin(a) * q * cos(b)];
+}
+
 // ---- Assembly --------------------------------------------------------------------
 class Mesh {
   constructor() { this.v = []; this.i = []; }
@@ -195,7 +237,54 @@ function bakeOcclusion(vertices, indices, reach) {
   }
 }
 
+// Tipped by an angle towards the opening view, which sees upright shapes side-on.
+const lean = ([x, y, z], a) => [x * cos(a) + y * sin(a), y * cos(a) - x * sin(a), z];
+
+// Two directions at right angles to n and each other.
+function across(n) {
+  const tu = unit(cross(abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n));
+  return { tu, tv: cross(n, tu) };
+}
+
+function superSolid(mesh, { profile, outline, hole = 0 }) {
+  // The furthest point is a corner: of the outline, and for a solid of the profile too.
+  const corner = superCircle(outline, 0.125), rim = max(1, hypot(corner.c, corner.d));
+  const edge = superCircle(profile, 0.125);
+  const size = 1.3 / (hole ? (hole + 2) * rim : max(1.3, hypot(edge.c * rim, edge.d)));
+  const tip = hole ? 0.65 : 0.3;
+  mesh.patch(160, hole ? 80 : 88, (s, r) => {
+    const { p, n } = superPoint(profile, outline, hole, s, r);
+    return {
+      p: lean(p, tip).map((c) => c * size), ...across(lean(n, tip)),
+      grid: [s * 32, r * 16],
+      tone: hole ? 0.4 - 0.3 * cos(TAU * r) : 0.2 + 0.6 * abs(p[1]),
+    };
+  });
+}
+
 const BUILDERS = {
+  superquadric: superSolid,
+  supertoroid: superSolid,
+  supershape(mesh, values) {
+    const { points, layers } = values;
+    // Creases fall on whole fractions of a turn; put grid lines on them.
+    const columns = points ? 2 * points * Math.round(80 / points) : 160;
+    const rows = layers ? 2 * layers * Math.round(40 / layers) : 80;
+    const f = (a, b) => supershapePoint(values, a, b);
+    let reach = 0, deepest = Infinity;
+    mesh.patch(columns, rows, (s, r) => {
+      const a = s * TAU, b = (r - 0.5) * PI, p = f(a, b), size = hypot(...p);
+      const [tu, tv] = numericTangents(f, a, min(PI / 2 - 2e-4, max(2e-4 - PI / 2, b)));
+      reach = max(reach, size);
+      deepest = min(deepest, size);
+      return { p: lean(p, 0.8), tu: lean(tu, 0.8), tv: lean(tv, 0.8), grid: [s * 32, r * 16], tone: size };
+    });
+    // Fitted to the frame, and coloured from the deepest valley to the highest tip.
+    for (let i = 0; i < mesh.v.length; i += VERTEX_FLOATS) {
+      for (let k = 0; k < 3; k++) mesh.v[i + k] *= 1.25 / reach;
+      mesh.v[i + 14] = 0.15 + 0.6 * (mesh.v[i + 14] - deepest) / max(reach - deepest, 0.2 * reach);
+    }
+  },
   kleinbottle(mesh) {
     mesh.patch(320, 112, (s, r) => {
       // Rows gather at the ends, where the radius changes as the square root of t.
@@ -220,9 +309,7 @@ const BUILDERS = {
     mesh.patch(N, N, (s, r) => {
       const u = warp(s), v = warp(r), p = costaPoint(u, v);
       const [tu, tv] = numericTangents(costaPoint, u, v, 1e-6);
-      // Tipped towards the opening view, which would otherwise see it edge-on.
-      const lean = ([x, y, z]) => [x * cos(0.5) + y * sin(0.5), y * cos(0.5) - x * sin(0.5), z];
-      return { p: lean(p).map((c) => c / COSTA_REACH), tu: lean(tu), tv: lean(tv), grid: [s * 24, r * 24], tone: 0.42 + 0.16 * Math.tanh(p[1]) };
+      return { p: lean(p, 0.5).map((c) => c / COSTA_REACH), tu: lean(tu, 0.5), tv: lean(tv, 0.5), grid: [s * 24, r * 24], tone: 0.42 + 0.16 * Math.tanh(p[1]) };
     });
     // Triangles round those points would close the ends off with a false disc.
     const far = (i) => hypot(mesh.v[i * VERTEX_FLOATS], mesh.v[i * VERTEX_FLOATS + 1], mesh.v[i * VERTEX_FLOATS + 2]) > 6;
@@ -260,7 +347,15 @@ export function buildMesh(name, values = {}) {
   return { vertices, indices: new Uint32Array(mesh.i) };
 }
 
+// The parameters each mesh is built from. The rest act in the shader.
+const BUILT_FROM = {
+  calabiyau: ['degree'],
+  superquadric: ['profile', 'outline'],
+  supertoroid: ['profile', 'outline', 'hole'],
+  supershape: ['points', 'layers', 'spread', 'bulge'],
+};
+
 // Changes exactly when buildMesh() would return something else.
 export function meshKey(name, values = {}) {
-  return name === 'calabiyau' ? `${name}:${values.degree}` : name;
+  return [name, ...(BUILT_FROM[name] ?? []).map((key) => values[key])].join(':');
 }

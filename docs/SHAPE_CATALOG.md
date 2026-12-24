@@ -46,7 +46,7 @@ JavaScript it still works as one grouped list.
 | | One-sided surfaces | Klein bottle, Boy's surface |
 | | Minimal surfaces | Costa's surface |
 | | Tori and higher genus | Horn torus, Spindle torus, Linked tori (Hopf link), Genus-two surface |
-| | Implicit and blended | Metaballs, Superquadric |
+| | Superquadrics and supershapes | Superquadric, Supertoroid, Supershape |
 | **Polyhedra** | Stellated and star polyhedra | Stella octangula, Small stellated dodecahedron, Great dodecahedron, Great stellated dodecahedron |
 | | Compounds | Compound of five tetrahedra, Compound of five cubes |
 | **Curves and dynamics** | Strange attractors | Aizawa, Lorenz, Rössler, Thomas, Halvorsen, Dadras, Chen, Sprott (case B), Rabinovich–Fabrikant |
@@ -143,8 +143,10 @@ through a surface:
 "elementary solids presented as standalone models". **Metaballs** and the
 **superquadric** were added at the owner's request but sit against those rules;
 the horn and spindle tori are closer to the line but carry real content in the
-cutaway. They are grouped under *Implicit and blended* and *Tori and higher
-genus* so they are easy to withdraw. Decision pending.
+cutaway.
+
+**Decided:** metaballs are withdrawn. The superquadric stays, now with sliders and two
+relatives (session 8).
 
 ## 6. Next, by cost
 
@@ -179,7 +181,7 @@ step. That sets the cost of each remaining type.
 
 ## 7. Open decisions
 
-1. Keep or withdraw metaballs and the superquadric (section 5).
+1. ~~Keep or withdraw metaballs and the superquadric~~: decided (section 5).
 2. Whether to admit 2D-native types, and how to present them.
 3. Order for the moderate tier. Suggested: knots and links (one tube estimator
    serves all of them), then 4D polytopes (same tubes), then the two remaining
@@ -220,7 +222,7 @@ All of these have since been rendered (see session 2).
      chamber, until it reads as an ornament.
    - Shapes likely to need framing tweaks: the algebraic surfaces (clip radius and
      scale were set from formulas, not looked at), the honeycombs (cell size).
-3. **Decide on metaballs and the superquadric** (section 5) with the owner.
+3. ~~Decide on metaballs and the superquadric~~: done (section 5).
 4. **Confirm on real hardware** that the picker feels right on a phone (the two
    dropdowns stack below 420px wide).
 5. **Open the pull request** for `claude/shape-catalog`, merge when the owner
@@ -312,3 +314,15 @@ surface** and a **Calabi-Yau** cross-section (ids 86-89; `src/meshes.js`,
 - `tools/mesh.test.js` checks the gluings, that Costa's surface is minimal and closes
   up, and that the Calabi-Yau points satisfy their equation.
 - On a software renderer a frame costs 3-5 ms, against 21 for the gyroid.
+
+### Session 8: superquadrics and supershapes
+
+Metaballs are gone. The **superquadric** (66) is now a mesh with sliders, joined by the
+**supertoroid** (65, the number metaballs had) and Gielis's **supershape** (90).
+
+- Sliders rebuild the mesh, so these are small: under 30,000 triangles.
+- Grid lines are placed on the corners and creases, which would otherwise look jagged.
+- Superquadric normals come from the formula; the supershape's are measured.
+
+Next in the same family: superhyperboloids of one and two sheets, spherical harmonics
+and the tanglecube.

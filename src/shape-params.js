@@ -146,6 +146,17 @@ const windows = (value) => ({
       + 'does not change, and nothing is traced, so every value is safe.',
 });
 
+// The exponent of a supercircle, for the superquadric solids.
+const corners = (slot, key, label, seen, value) => ({
+  slot, key, label,
+  min: 0.1, max: 3, step: 0.01, default: value,
+  domain: 'geometry',
+  constraint: { kind: 'free' },
+  note: `How the shape is rounded ${seen}: near 0 square, 1 round, 2 a diamond with `
+      + 'flat sides, and beyond that a star with hollow sides. Below 0.1 the corners '
+      + 'are sharper than the mesh can show; above 3 the points become needles.',
+});
+
 const strandThickness = {
   slot: 0, key: 'thickness', label: 'Thickness',
   min: 0.35, max: 1.4, step: 0.01, default: 1,
@@ -157,6 +168,60 @@ const strandThickness = {
 };
 
 export const SHAPE_PARAMS = {
+  superquadric: [
+    corners(0, 'profile', 'Profile', 'from the side', 1.48),
+    corners(1, 'outline', 'Outline', 'from above', 0.5),
+    windows(0),
+  ],
+  supertoroid: [
+    corners(0, 'profile', 'Profile', 'across the ring', 2.4),
+    corners(1, 'outline', 'Outline', 'from above', 0.6),
+    {
+      slot: 2, key: 'hole', label: 'Hole',
+      min: 0.05, max: 3, step: 0.01, default: 0.7,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The radius of the hole, taking half the width of the ring as 1. The whole is '
+          + 'scaled to stay the same size. At 0 the sides would meet in the middle.',
+    },
+    windows(0),
+  ],
+  supershape: [
+    {
+      slot: 0, key: 'points', label: 'Points',
+      min: 0, max: 12, step: 1, default: 12, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How many times the shape repeats round its axis. Whole numbers only, since '
+          + 'otherwise it would not close up. 0 is plain round.',
+    },
+    {
+      slot: 1, key: 'layers', label: 'Layers',
+      min: 0, max: 12, step: 1, default: 6, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The same count for the curve that runs from pole to pole, so it sets how many '
+          + 'tiers the shape has. 0 leaves that curve a plain half-circle.',
+    },
+    {
+      slot: 2, key: 'spread', label: 'Softness',
+      min: 0.4, max: 4, step: 0.01, default: 1.7,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The exponent n1 of the formula. High values draw every direction towards the '
+          + 'same radius; low ones deepen the valleys. Below 0.4 only needles are left.',
+    },
+    windows(0),
+    {
+      slot: 4, key: 'bulge', label: 'Petals',
+      min: 0.2, max: 4, step: 0.01, default: 3.6,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The exponents n2 and n3, kept equal so that every whole number of points '
+          + 'closes up. Below 2 the points are sharp creases; at 2 the shape is a sphere; '
+          + 'above 2 it swells between them into rounded petals.',
+    },
+  ],
   kleinbottle: [windows(0.7)],
   boy: [windows(0)],
   costa: [

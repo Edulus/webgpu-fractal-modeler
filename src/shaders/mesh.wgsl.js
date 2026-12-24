@@ -20,6 +20,9 @@ export const SHADOW_SIZE = 1024;
 // `cells` outlines each patch, that many grid cells across. Without it, averaging two
 // patches' palette coordinates along a join would show a third, unrelated colour.
 export const MESH_STYLES = {
+  superquadric: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  supertoroid: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  supershape: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
   // One-sided surfaces: there are no two faces to colour differently.
   kleinbottle: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
   boy: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
