@@ -15,6 +15,7 @@ const FIELDS = [
   ['resolution', 'vec2<f32>'],     // internal render size in pixels
   ['time', 'f32'],
   ['fov', 'f32'],
+  ['viewShift', 'f32'],            // picture raised by this much of clip space
   ['camPos', 'vec3<f32>'],
   ['yaw', 'f32'],                  // explorer yaw in [-PI, PI], or YAW_WORLD_UP
   ['camTarget', 'vec3<f32>'],

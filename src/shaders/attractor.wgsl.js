@@ -36,7 +36,7 @@ fn vs_line(@location(0) inPos : vec3<f32>, @location(1) inSpeed : f32) -> VSOut 
   // when still, the temporal resolve when moving -- that antialiases them.
   let nudge = vec2<f32>(-u.jitter.x, u.jitter.y) * 2.0
               / max(u.resolution, vec2<f32>(1.0));
-  out.pos = vec4<f32>(out.pos.xy + nudge * out.pos.w, out.pos.zw);
+  out.pos = vec4<f32>(out.pos.xy + (nudge + vec2<f32>(0.0, u.viewShift)) * out.pos.w, out.pos.zw);
   out.speed = inSpeed;
   out.depth = length(inPos - u.camPos);
   return out;

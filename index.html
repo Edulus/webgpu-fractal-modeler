@@ -546,8 +546,8 @@
     /* Time left before auto-play moves on. */
     #discover-timer { position: absolute; left: 14px; right: 14px; top: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
     #discover h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; }
-    /* Room for the longest note, so the buttons stay put under the pointer. */
-    #discover p { margin: 0 0 10px; min-height: 6em; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    /* The card grows upwards, so the buttons stay put under the pointer. */
+    #discover p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
     #discover button {
       padding: 8px 11px;
       white-space: nowrap;
@@ -566,9 +566,8 @@
     #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
     #discover-count { white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
     /* Beside the shape where there is room, rather than across the foot of it. */
-    @media (min-width: 900px) {
+    @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
       #discover { left: 18px; transform: none; width: clamp(264px, 25vw, 380px); }
-      #discover p { min-height: 10.5em; }
     }
     body.discovering #panel, body.discovering #model-note, body.discovering #nav-hint { display: none; }
 
@@ -981,14 +980,14 @@
   <script type="module">
     import { initFractalBackground } from './src/fractal-bg.js';
     import * as PaletteIO from './src/palette-io.js';
-    import { PALETTE_GROUPS, previewColors } from './src/palettes.js';
+    import { PALETTE_GROUPS, previewColors, paletteVariety, DEFAULT_PALETTE } from './src/palettes.js';
     import { installRendererDiagnostics, formatDiagnosticsPanel } from './src/diagnostics.js';
     import { TOUR_STEPS, STEP_MS, tourStateAt, bootPhaseAt } from './src/tour.js';
     import { paramsFor, effectiveRange } from './src/shape-params.js';
     import { HUD_NAMES } from './src/shapes.js';
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
-    import { createDeck } from './src/deck.js';
+    import { createDeck, createFavouringDeck } from './src/deck.js';
     import { createFavourites } from './src/favourites.js';
 
     const canvas = document.getElementById('bg');
@@ -1819,7 +1818,14 @@
         document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else timer?.play(); });
 
         // ---- Colours: a new palette with each shape, shifting at full speed.
-        const paletteKeys = () => [...selPalette.options].map((o) => o.value);
+        // Those with many different colours, the psychedelic ones twice as often as the rest.
+        const VARIED = 0.17;
+        const psychedelic = Object.keys(PALETTE_GROUPS.find(([name]) => name === 'Psychedelic')[1]);
+        const otherPalettes = () => {
+          const saved = PaletteIO.listSavedPalettes();
+          return [...selPalette.options].map((o) => o.value).filter((key) => !psychedelic.includes(key)
+            && paletteVariety(key.startsWith('saved:') ? saved[key.slice(6)] : previewColors(key)) >= VARIED);
+        };
         const setShift = (value) => {
           const speed = document.getElementById('cycle-speed');
           speed.value = value;
@@ -1836,6 +1842,15 @@
           applyColors(unsaved, 'Loaded palette', false);
         };
 
+        // Where the card lies across the foot of the picture, raise the shape into what is
+        // left above it.
+        const makeRoom = () => {
+          const at = card.getBoundingClientRect(), view = canvas.getBoundingClientRect();
+          const across = !card.hidden && at.width > view.width * 0.55;
+          handle.setViewShift(across ? (view.bottom - at.top) / 2 / view.height : 0);
+        };
+        addEventListener('resize', makeRoom);
+
         const describe = () => {
           const { family, type } = locate(catalog, deck.current);
           const [title, text] = NOTES[deck.current];
@@ -1849,7 +1864,9 @@
           // Get the next one ready once this one is up, not while it is starting.
           const shown = deck.current;
           handle.whenReady().then(() => {
-            if (!card.hidden && deck.current === shown) handle.prepareFractal(deck.upcoming);
+            if (card.hidden || deck.current !== shown) return;
+            makeRoom();
+            handle.prepareFractal(deck.upcoming);
           }, () => {});
         };
         const showHearts = () => {
@@ -1894,6 +1911,7 @@
           document.body.classList.toggle('discovering', open);
           if (!open) {
             setPlaying(false);
+            makeRoom();
             if (shiftBefore !== null) setShift(shiftBefore);
             document.getElementById('btn-discover').focus();
             return;
@@ -1904,8 +1922,12 @@
           if (shiftBefore !== null) setShift(document.getElementById('cycle-speed').max);
           // Carry on with the same decks unless something else was picked meanwhile.
           if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
-          const keys = paletteKeys();
-          if (palettes?.current !== selPalette.value || palettes.size !== keys.length) palettes = createDeck(keys, selPalette.value);
+          const others = otherPalettes();
+          if (palettes?.current !== selPalette.value || palettes.size !== psychedelic.length + others.length) {
+            palettes = createFavouringDeck(psychedelic, others, selPalette.value);
+            // Nobody chose the one the page starts with.
+            if (selPalette.value === DEFAULT_PALETTE) stepPalette('next');
+          }
           describe();
           part('next').focus({ preventScroll: true });
         };

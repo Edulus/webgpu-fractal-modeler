@@ -85,7 +85,8 @@ fn vs_mesh(v : Vertex) -> Varying {
   let focal = 1.0 / tan(u.fov * 0.5);
   let aspect = u.resolution.x / max(u.resolution.y, 1.0);
   let nudge = vec2<f32>(-u.jitter.x, u.jitter.y) * 2.0 / max(u.resolution, vec2<f32>(1.0));
-  let xy = vec2<f32>(dot(d, b.right) / aspect, dot(d, b.up)) * focal + nudge * z;
+  let offset = nudge + vec2<f32>(0.0, u.viewShift);
+  let xy = vec2<f32>(dot(d, b.right) / aspect, dot(d, b.up)) * focal + offset * z;
   out.clip = vec4<f32>(xy, (z - NEAR) * FAR / (FAR - NEAR), z);
   return out;
 }

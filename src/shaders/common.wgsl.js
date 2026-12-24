@@ -46,7 +46,7 @@ fn cameraBasis(ro : vec3<f32>, ta : vec3<f32>, yaw : f32) -> Basis {
 fn cameraRay(uv : vec2<f32>) -> vec3<f32> {
   let b = cameraBasis(u.camPos, u.camTarget, u.yaw);
   let aspect = u.resolution.x / max(u.resolution.y, 1.0);
-  let p = vec2<f32>((uv.x * 2.0 - 1.0) * aspect, 1.0 - uv.y * 2.0);
+  let p = vec2<f32>((uv.x * 2.0 - 1.0) * aspect, 1.0 - uv.y * 2.0 - u.viewShift);
   let focal = 1.0 / tan(u.fov * 0.5);
   return normalize(p.x * b.right + p.y * b.up + focal * b.fwd);
 }

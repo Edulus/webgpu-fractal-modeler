@@ -1,6 +1,7 @@
 // Discover's deck: random, complete, and able to go back.
-import { createDeck } from '../src/deck.js';
+import { createDeck, createFavouringDeck } from '../src/deck.js';
 import { SHAPE_NAMES } from '../src/shapes.js';
+import { PALETTE_GROUPS, paletteKeys, previewColors, paletteVariety } from '../src/palettes.js';
 import { readFileSync } from 'node:fs';
 
 let failed = 0;
@@ -25,6 +26,18 @@ ok(deck.next() === seen[1], 'and next goes forward along it again');
 let joins = true;
 for (let i = 0; i < 300; i++) { const d = createDeck(['a', 'b'], 'a', random); let last = d.current; for (let k = 0; k < 6; k++) { joins &&= d.next() !== last; last = d.current; } }
 ok(joins, 'the smallest deck still alternates');
+
+const psychedelic = Object.keys(PALETTE_GROUPS.find(([name]) => name === 'Psychedelic')[1]);
+const varied = ['oil-slick', 'iridescence', 'crown-jewels', 'nebula'];
+const mix = createFavouringDeck(psychedelic, varied, 'aurora', random), dealt = Array.from({ length: 900 }, () => mix.next());
+const share = dealt.filter((p) => psychedelic.includes(p)).length / dealt.length;
+ok(Math.abs(share - 2 / 3) < 0.02, `two palettes in three are psychedelic (${share.toFixed(2)})`);
+ok(dealt.every((p, i) => i === 0 || p !== dealt[i - 1]) && !dealt.includes('aurora'), 'no palette twice running, and the first only if it belongs');
+ok([...psychedelic, ...varied].every((p) => dealt.includes(p)), 'all of them come up');
+ok(createFavouringDeck(psychedelic, [], 'aurora', random).next() !== undefined, 'works with no others');
+const score = (key) => paletteVariety(previewColors(key));
+ok(psychedelic.every((p) => ['gold-leaf', 'ember', 'porcelain', 'forest-dawn'].every((q) => score(p) > 1.5 * score(q))), 'psychedelic palettes measure as more varied than shades of one colour');
+ok(paletteKeys().every((p) => score(p) > 0) && paletteVariety([[1, 0, 0], [1, 0, 0]]) === 0 && paletteVariety([[0, 0, 0], [1, 1, 1]]) < 0.001, 'light against dark is not variety');
 
 const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const from = page.indexOf('const NOTES = {'), notes = page.slice(from, page.indexOf('\n      };', from));

@@ -13,13 +13,14 @@ function shuffled(items, random) {
 }
 
 // items: every value once. first: the one already showing, which opens the deck.
-export function createDeck(items, first, random = Math.random) {
-  const order = [first, ...shuffled(items.filter((item) => item !== first), random)];
+// makeRound: the order of one round, if not simply all of them shuffled.
+export function createDeck(items, first, random = Math.random, makeRound = () => shuffled(items, random)) {
+  const order = [first, ...makeRound().filter((item) => item !== first)];
   let at = 0;
   const deal = () => {
     if (at + 1 < order.length) return;
     const last = order[order.length - 1];
-    const round = shuffled(items, random);
+    const round = makeRound();
     // Never the same one twice running, across the join.
     if (round.length > 1 && round[0] === last) round.push(round.shift());
     order.push(...round);
@@ -35,4 +36,13 @@ export function createDeck(items, first, random = Math.random) {
     next() { deal(); at++; return order[at]; },
     previous() { if (at > 0) at--; return order[at]; },
   };
+}
+
+// Two favoured ones, then one of the others, and so on: every favoured one once a
+// round, with a different few of the others each time.
+export function createFavouringDeck(favoured, others, first, random = Math.random) {
+  return createDeck([...favoured, ...others], first, random, () => {
+    const rest = shuffled(others, random);
+    return shuffled(favoured, random).flatMap((item, i) => (i % 2 && rest.length ? [item, rest.pop()] : [item]));
+  });
 }

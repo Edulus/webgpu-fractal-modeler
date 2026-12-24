@@ -124,3 +124,21 @@ export function previewColors(key) {
   return Array.from({ length: 13 }, (_, i) => toScreen([0, 1, 2].map((k) =>
     Math.min(1, Math.max(0, a[k] + b[k] * Math.cos(2 * Math.PI * (c[k] * i / 12 + d[k])))))));
 }
+
+/**
+ * How many different colours a palette holds: the mean distance between its colours in
+ * OKLab, counting hue and strength but not light against dark. Shades of one colour
+ * score about 0.05, a full rainbow about 0.25.
+ */
+export function paletteVariety(colors) {
+  const ab = colors.map((color) => {
+    const [r, g, b] = toLight(color);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  });
+  let sum = 0, pairs = 0;
+  for (let i = 0; i < ab.length; i++) for (let j = 0; j < i; j++, pairs++) sum += Math.hypot(ab[i][0] - ab[j][0], ab[i][1] - ab[j][1]);
+  return pairs ? sum / pairs : 0;
+}

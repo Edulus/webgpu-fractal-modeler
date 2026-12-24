@@ -40,6 +40,7 @@ fn previousUV(P : vec3<f32>) -> vec3<f32> {
   let focal = 1.0 / tan(u.fov * 0.5);
   var p = vec2<f32>(dot(d, b.right), dot(d, b.up)) * focal / max(z, 1e-4);
   p.x = p.x / aspect;
+  p.y = p.y + u.viewShift;
   let c = p * 0.5 + 0.5;
   return vec3<f32>(c.x, 1.0 - c.y, z);
 }
