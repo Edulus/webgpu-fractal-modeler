@@ -290,6 +290,75 @@ export const SHAPE_PARAMS = {
   ],
   kleinbottle: [windows(0.7)],
   boy: [windows(0)],
+  roman: [
+    {
+      slot: 0, key: 'blend', label: 'Towards Boy',
+      min: 0, max: 1, step: 0.01, default: 0,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'Apéry\'s family: 0 is the Roman surface, 1 a Boy\'s surface. On the way the '
+          + 'six pinch points meet in pairs and vanish. Every value is a closed surface.',
+    },
+    windows(0),
+  ],
+  enneper: [
+    {
+      slot: 0, key: 'order', label: 'Order',
+      min: 1, max: 6, step: 1, default: 1, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The rim rises and falls one time more than this. 1 is Enneper\'s own; every '
+          + 'order is a minimal surface. Above 6 the waves are too fine to follow.',
+    },
+    {
+      slot: 1, key: 'reach', label: 'Reach',
+      min: 0.4, max: 2.2, step: 0.01, default: 1.6,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How far out the surface is followed. A small piece is a saddle; further out '
+          + 'the wings curl over and pass through each other. It has no end; beyond 2.2 '
+          + 'the wings hide the middle.',
+    },
+    windows(0),
+  ],
+  dini: [
+    {
+      slot: 0, key: 'twist', label: 'Twist',
+      min: 0.05, max: 0.5, step: 0.005, default: 0.2,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How far it climbs as it turns. Near 0 the turns close up into a '
+          + 'pseudosphere, and would lie on top of one another at 0 itself.',
+    },
+    {
+      slot: 1, key: 'turns', label: 'Turns',
+      min: 1, max: 4, step: 0.25, default: 2,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How many times it winds round. The mesh grows with it, to about 66,000 '
+          + 'triangles at 4.',
+    },
+    windows(0),
+  ],
+  helicoid: [
+    {
+      slot: 0, key: 'bend', label: 'Bend',
+      min: 0, max: 1, step: 0.002, default: 0,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The stage of the bending: the helicoid at 0, the catenoid at 0.25, their '
+          + 'mirror images at 0.5 and 0.75, and back at 1. Nothing is stretched on the way.',
+    },
+    {
+      slot: 1, key: 'bendrate', label: 'Bending speed',
+      min: 0, max: 0.15, step: 0.005, default: 0.05,
+      domain: 'geometry', rateOf: 'bend',
+      constraint: { kind: 'free' },
+      note: 'Rounds per second added to the bend. The renderer integrates it, so changing '
+          + 'the speed never makes the surface jump. At 0 it holds its shape.',
+    },
+    windows(0),
+  ],
   costa: [
     {
       slot: 0, key: 'reach', label: 'Reach',

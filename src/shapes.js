@@ -136,6 +136,10 @@ export const SHAPES = [
   { name: 'hyperboloidone', kind: 'mesh', cam: 3.4 },  // 92
   { name: 'hyperboloidtwo', kind: 'mesh', cam: 3.4 },  // 93
   { name: 'tanglecube', kind: 'mesh', cam: 3.4 },  // 94
+  { name: 'enneper', kind: 'mesh', cam: 3.3 },  // 95
+  { name: 'roman', kind: 'mesh', cam: 3.2 },  // 96
+  { name: 'dini', kind: 'mesh', cam: 3.4 },  // 97
+  { name: 'helicoid', kind: 'mesh', cam: 3.4 },  // 98
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);

@@ -16,7 +16,8 @@ import { CAMERA_WGSL } from './common.wgsl.js';
 export const SHADOW_SIZE = 1024;
 
 // What differs between the shapes: how a 4D point is placed in the scene, and how
-// the two faces are told apart. place() must be linear.
+// the two faces are told apart. place() must be linear in
+// both its arguments; `at` is the grid coordinates measured from the middle.
 // `cells` outlines each patch, that many grid cells across. Without it, averaging two
 // patches' palette coordinates along a join would show a third, unrelated colour.
 export const MESH_STYLES = {
@@ -30,6 +31,23 @@ export const MESH_STYLES = {
   // One-sided surfaces: there are no two faces to colour differently.
   kleinbottle: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
   boy: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
+  roman: { place: 'p.xyz', clip: '1e3', faces: 0, cells: 0 },
+  enneper: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  dini: { place: 'p.xyz', clip: '1e3', faces: 0.36, cells: 0 },
+  // bendPoint() in meshes.js, tipped towards the view and scaled to stay in frame.
+  helicoid: {
+    place: 'bend(p, at * vec2<f32>(TURN / 24.0, 0.25))', middle: 'vec2<f32>(12.0, 6.0)',
+    along: ['vec2<f32>(24.0 / TURN, 0.0)', 'vec2<f32>(0.0, 4.0)'],
+    code: `
+fn bend(p : vec4<f32>, a : vec2<f32>) -> vec3<f32> {
+  let c = cos(TURN * shapeParam(0u));
+  let s = sin(TURN * shapeParam(0u));
+  let q = vec3<f32>(c * (p.y - p.w) + s * (p.x + p.z), c * a.x + s * a.y, c * (p.z - p.x) + s * (p.y + p.w));
+  let size = 1.4 / (2.8 + c * c);
+  return size * vec3<f32>(q.x * 0.878 + q.y * 0.479, q.y * 0.878 - q.x * 0.479, q.z);
+}`,
+    clip: '1e3', faces: 0.36, cells: 0,
+  },
   // Reach zooms the surface out inside a ball of fixed size.
   costa: { place: 'p.xyz * (1.35 / shapeParam(0u))', clip: '1.35', faces: 0.36, cells: 0 },
   // Hanson's projection, with the angle that mixes the two imaginary parts.
@@ -42,6 +60,8 @@ export const MESH_STYLES = {
 export function meshWGSL(name) {
   const style = MESH_STYLES[name];
   if (!style) throw new Error(`meshWGSL: ${name} is not a mesh`);
+  // How the grid coordinates change along each tangent, for the styles that use them.
+  const along = style.along ?? ['vec2<f32>(0.0)', 'vec2<f32>(0.0)'];
   return /* wgsl */ `
 ${UNIFORMS_WGSL}${CAMERA_WGSL}
 @group(1) @binding(0) var shadowMap : texture_depth_2d;
@@ -53,7 +73,8 @@ const NEAR : f32 = 0.01;
 const FAR : f32 = 100.0;
 
 fn shapeParam(i : u32) -> f32 { return u.shapeParams[i / 4u][i % 4u]; }
-fn place(p : vec4<f32>) -> vec3<f32> { return ${style.place}; }
+${style.code ?? ''}
+fn place(p : vec4<f32>, at : vec2<f32>) -> vec3<f32> { return ${style.place}; }
 
 struct Vertex {
   @location(0) p : vec4<f32>,
@@ -74,8 +95,8 @@ struct Varying {
 @vertex
 fn vs_mesh(v : Vertex) -> Varying {
   var out : Varying;
-  out.pos = place(v.p);
-  out.normal = normalize(cross(place(v.tu), place(v.tv)));
+  out.pos = place(v.p, v.grid.xy - ${style.middle ?? 'vec2<f32>(0.0)'});
+  out.normal = normalize(cross(place(v.tu, ${along[0]}), place(v.tv, ${along[1]})));
   out.grid = v.grid;
   out.open = v.open;
   // The raymarch's own camera, run backwards, with the same subpixel offset.
@@ -104,7 +125,7 @@ fn lightSpace(p : vec3<f32>) -> vec3<f32> {
 @vertex
 fn vs_shadow(v : Vertex) -> Varying {
   var out : Varying;
-  out.pos = place(v.p);
+  out.pos = place(v.p, v.grid.xy - ${style.middle ?? 'vec2<f32>(0.0)'});
   out.grid = v.grid;
   out.clip = vec4<f32>(lightSpace(out.pos), 1.0);
   return out;

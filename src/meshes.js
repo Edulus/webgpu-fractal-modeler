@@ -183,6 +183,45 @@ export function supershapePoint({ points, layers, spread, bulge }, a, b) {
   return [r * cos(a) * q * cos(b), q * sin(b), r * sin(a) * q * cos(b)];
 }
 
+// ---- Enneper's surface -----------------------------------------------------------
+// The minimal surface with Weierstrass data (1, z^order), at z = x + iy.
+export function enneperPoint(order, x, y) {
+  const r = hypot(x, y), a = Math.atan2(y, x), n = 2 * order + 1;
+  const wing = r ** n / n, rise = 2 * r ** (order + 1) / (order + 1);
+  return [r * cos(a) - wing * cos(n * a), rise * cos((order + 1) * a), -r * sin(a) - wing * sin(n * a)];
+}
+
+// ---- The Roman surface -------------------------------------------------------------
+// Apery's family: at blend 0 Steiner's Roman surface, at 1 a Boy's surface. A disc of
+// radius pi/2 whose opposite edge points coincide; the threefold axis is upright.
+export function romanPoint(blend, x, y) {
+  const r = hypot(x, y), a = Math.atan2(y, x), s = sin(r), c = cos(r), k = Math.SQRT2;
+  const w = 2 - blend * k * sin(3 * a) * 2 * s * c;
+  return [(k * cos(2 * a) * s * s + cos(a) * 2 * s * c) / w, 3 * s * s / w, (k * sin(2 * a) * s * s - sin(a) * 2 * s * c) / w];
+}
+
+// ---- Dini's surface ------------------------------------------------------------------
+// A pseudosphere twisted along its axis: turning by a climbs by twist * a. t runs along
+// the profile, a tractrix, and is 0 at the rim, a sharp edge. The slope along the
+// profile vanishes there but its direction does not, so the normal is exact.
+export function diniPoint(twist, a, t) {
+  const ring = 1 / cosh(t), up = Math.tanh(t);
+  return {
+    p: [ring * cos(a), t - up + twist * a, ring * sin(a)],
+    n: unit(cross([-ring * sin(a), twist, ring * cos(a)], [-ring * cos(a), up, -ring * sin(a)])),
+  };
+}
+
+// ---- Helicoid to catenoid ------------------------------------------------------------
+// The two are one surface bent without stretching, minimal all the way. Held as four
+// numbers from which the shader takes any stage of it by a linear map.
+export const bendVertex = (a, v) => [exp(v) * cos(a), exp(v) * sin(a), exp(-v) * cos(a), exp(-v) * sin(a)].map((c) => c / 2);
+// What the shader does with them, for the tests: turn 0 is the helicoid, 1/4 the catenoid.
+export function bendPoint(turn, a, v) {
+  const p = bendVertex(a, v), c = cos(TAU * turn), s = sin(TAU * turn);
+  return [c * (p[1] - p[3]) + s * (p[0] + p[2]), c * a + s * v, c * (p[2] - p[0]) + s * (p[1] + p[3])];
+}
+
 // ---- Assembly --------------------------------------------------------------------
 class Mesh {
   constructor() { this.v = []; this.i = []; }
@@ -280,6 +319,18 @@ const lean = ([x, y, z], a) => [x * cos(a) + y * sin(a), y * cos(a) - x * sin(a)
 function across(n) {
   const tu = unit(cross(abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], n));
   return { tu, tv: cross(n, tu) };
+}
+
+// Centred and scaled to a radius of `size`.
+function fit(mesh, size) {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], at = mesh.v;
+  for (let i = 0; i < at.length; i += VERTEX_FLOATS) for (let k = 0; k < 3; k++) { low[k] = min(low[k], at[i + k]); high[k] = max(high[k], at[i + k]); }
+  let reach = 0;
+  for (let i = 0; i < at.length; i += VERTEX_FLOATS) {
+    for (let k = 0; k < 3; k++) at[i + k] -= (low[k] + high[k]) / 2;
+    reach = max(reach, hypot(at[i], at[i + 1], at[i + 2]));
+  }
+  for (let i = 0; i < at.length; i += VERTEX_FLOATS) for (let k = 0; k < 3; k++) at[i + k] *= size / reach;
 }
 
 function superSolid(mesh, { profile, outline, hole = 0 }) {
@@ -448,6 +499,46 @@ const BUILDERS = {
       return { p: boyPoint(x, y), tu, tv, grid: [s * 36, r * 8], tone: 0.2 + 0.5 * r * r + 0.12 * r * r * cos(6 * a) };
     });
   },
+  enneper(mesh, { order, reach }) {
+    // Taking the root keeps the wings in proportion whatever the order.
+    const edge = reach ** (1 / order), f = (x, y) => enneperPoint(order, x, y);
+    // An eighth of a turn or less round, so that it opens on its wings.
+    const turn = PI / 2 / (order + 1), round = (p) => lean([p[0] * cos(turn) - p[2] * sin(turn), p[1], p[0] * sin(turn) + p[2] * cos(turn)], 0.6);
+    mesh.patch((order + 1) * Math.round(256 / (order + 1)), 80, (s, r) => {
+      const a = s * TAU, x = edge * r * cos(a), y = edge * r * sin(a), [tu, tv] = numericTangents(f, x, y);
+      return { p: round(f(x, y)), tu: round(tu), tv: round(tv), grid: [s * 8 * (order + 1), r * 8], tone: 0.08 + 0.5 * r + 0.1 * r * cos((order + 1) * a) };
+    });
+    fit(mesh, 1.4);
+  },
+  roman(mesh, { blend }) {
+    // Tip upwards.
+    const f = (x, y) => { const p = romanPoint(blend, x, y); return [p[0], -p[1], p[2]]; };
+    mesh.patch(240, 112, (s, r) => {
+      // Half a step round, to miss the points where the surface is pinched.
+      const a = (s + 0.5 / 240) * TAU, x = PI / 2 * r * cos(a), y = PI / 2 * r * sin(a), [tu, tv] = numericTangents(f, x, y);
+      const n = cross(tu, tv);
+      return { p: lean(f(x, y), 0.45), ...across(lean(hypot(...n) > 1e-6 ? unit(n) : [0, 1, 0], 0.45)), grid: [s * 24, r * 8], tone: 0.12 + 0.5 * r * r + 0.12 * r * r * cos(6 * a) };
+    });
+    fit(mesh, 1.5);
+  },
+  dini(mesh, { twist, turns }) {
+    // 100 rows of the 115 lie below the rim, so that one lands on it.
+    mesh.patch(Math.round(72 * turns), 115, (s, r) => {
+      const a = (s - 0.5) * TAU * turns, { p, n } = diniPoint(twist, a, 3.45 * r - 3);
+      return { p: lean(p, 0.35), ...across(lean(n, 0.35)), grid: [s * 14 * turns, r * 20], tone: 0.1 + 0.5 * s + 0.12 * r };
+    });
+    fit(mesh, 1.55);
+  },
+  helicoid(mesh) {
+    mesh.patch(192, 96, (s, r) => {
+      // The shader finds a and v again from the grid, to follow the climb.
+      const a = (s - 0.5) * TAU, v = (r - 0.5) * 3, up = exp(v) / 2, down = exp(-v) / 2;
+      return {
+        p: bendVertex(a, v), tu: [-up * sin(a), up * cos(a), -down * sin(a), down * cos(a)],
+        tv: [up * cos(a), up * sin(a), -down * cos(a), -down * sin(a)], grid: [s * 24, r * 12], tone: 0.1 + 0.5 * r,
+      };
+    });
+  },
   costa(mesh) {
     // Points crowd towards the lattice points, where the surface runs off to
     // infinity, and never land on them.
@@ -488,8 +579,8 @@ export function buildMesh(name, values = {}) {
   const mesh = new Mesh();
   BUILDERS[name](mesh, values);
   const vertices = new Float32Array(mesh.v);
-  // The Calabi-Yau surface turns in 4D, so nothing baked in 3D would stay true.
-  if (name !== 'calabiyau') bakeOcclusion(vertices, mesh.i, name === 'costa' ? 2.4 : 1.6);
+  // These change shape in the shader, so nothing baked here would stay true.
+  if (name !== 'calabiyau' && name !== 'helicoid') bakeOcclusion(vertices, mesh.i, name === 'costa' ? 2.4 : 1.6);
   return { vertices, indices: new Uint32Array(mesh.i) };
 }
 
@@ -503,6 +594,9 @@ const BUILT_FROM = {
   hyperboloidtwo: ['profile', 'outline', 'width'],
   tanglecube: ['openness'],
   supershape: ['points', 'layers', 'spread', 'bulge'],
+  enneper: ['order', 'reach'],
+  roman: ['blend'],
+  dini: ['twist', 'turns'],
 };
 
 // Changes exactly when buildMesh() would return something else.

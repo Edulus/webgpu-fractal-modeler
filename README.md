@@ -30,7 +30,7 @@ mathematicians named there.
 
 ## Included models
 
-95 shapes in eight families, chosen in the demo with a Family → Type → Shape
+99 shapes in eight families, chosen in the demo with a Family → Type → Shape
 picker. The full table, how shapes are registered, and what comes next are in
 [docs/SHAPE_CATALOG.md](docs/SHAPE_CATALOG.md).
 
@@ -48,8 +48,9 @@ picker. The full table, how shapes are registered, and what comes next are in
 - **Surfaces** — triply periodic minimal surfaces (gyroid, Schwarz P and D,
   Neovius, Schoen I-WP, Lidinoid, Fischer–Koch S); algebraic surfaces (Barth sextic, Cayley cubic, Clebsch
   cubic, Kummer quartic, Chmutov); ruled surfaces as string models; horn and spindle tori,
-  linked tori, a genus-two surface; the Klein bottle, Boy's surface and Costa's
-  surface; a superquadric,
+  linked tori, a genus-two surface; the Klein bottle, Boy's surface and the
+  Roman surface; Costa's and Enneper's surfaces and a helicoid that bends into a
+  catenoid; Dini's surface; a superquadric,
   supertoroid, superhyperboloids, supershape, spherical harmonics and a tanglecube.
 - **Polyhedra** — stella octangula and the small stellated, great, and great
   stellated dodecahedra; compounds of five tetrahedra and five cubes.
@@ -80,7 +81,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── shape-params.js           per-shape parameter registry + constraints (pure)
 │   ├── shapes.js                 THE shape registry: ids, kinds, orbit distances (pure)
 │   ├── polytopes.js              the six regular 4D polytopes, derived from their mirrors (pure)
-│   ├── meshes.js                 surfaces built as triangles: Klein bottle, Boy, Costa, Calabi-Yau (pure)
+│   ├── meshes.js                 surfaces built as triangles, from the Klein bottle to Dini's surface (pure)
 │   ├── knots.js                  knots as sums of waves, and their generated WGSL (pure)
 │   ├── load.js                   keeps slow graphics hardware responsive (pure)
 │   ├── support.js                what to say when WebGPU cannot start (pure)
