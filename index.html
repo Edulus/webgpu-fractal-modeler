@@ -50,7 +50,7 @@
       position: fixed;
       top: 16px;
       right: 16px;
-      z-index: 10;
+      z-index: 11;   /* over the note and hints, which it can meet on a phone */
       display: grid;
       gap: 10px;
       padding: 14px 16px;
@@ -68,6 +68,13 @@
          below is allowed to shrink instead, and the controls are held to the
          panel's width. */
       min-width: 0;
+      /* Scrolls when taller than the window; otherwise the lowest controls would be
+         out of reach. The list of palettes has its own scroll, and gives way first. */
+      box-sizing: border-box;
+      max-height: calc(100dvh - 36px);
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
     }
     #panel > *, #panel label, #panel .row > *,
     #panel details > * { min-width: 0; }
@@ -174,7 +181,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: 3px;
-      max-height: 216px;
+      max-height: clamp(110px, 24dvh, 216px);
       overflow: hidden auto;
       overscroll-behavior: contain;
       font-size: 11.5px;
@@ -1029,6 +1036,8 @@
       const step = TOUR_STEPS[i];
       const el = document.querySelector(step.target);
       clearTourHighlight();
+      // The panel scrolls when it is taller than the window.
+      el?.scrollIntoView({ block: 'nearest' });
       // A step whose target is missing is skipped rather than left pointing at
       // nothing; tools/tour.test.js is what keeps that from happening silently.
       // A target that exists but is not laid out is skipped for the same
@@ -1063,6 +1072,9 @@
     function endTour() {
       clearTourHighlight();
       tourTip.classList.remove('show');
+      // Run to its end, the tour hands the panel back from the top. Cut short by a click
+      // on the panel, it leaves the panel where the click was.
+      if (tourTimer && !tourDismissed) panelBox.scrollTop = 0;
       if (tourTimer) { clearInterval(tourTimer); tourTimer = 0; }
     }
 
