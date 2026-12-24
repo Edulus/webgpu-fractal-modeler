@@ -1613,6 +1613,8 @@ export async function initFractalBackground(canvas, options = {}) {
     // Resolves once the current shape's shaders are compiled. Nothing needs to
     // wait for it: the last frame stays up and the new shape appears when ready.
     whenReady() { return state.gpu ? state.gpu.shape(state.fractalType).ready : Promise.resolve(); },
+    // Compile a shape's shaders ahead of time, so that switching to it is quick.
+    prepareFractal(name) { if (state.gpu && name in FRACTAL_IDS) state.gpu.shape(FRACTAL_IDS[name]).ready.catch(() => {}); },
     setFractal(name) {
       if (name in FRACTAL_IDS) {
         const prevR = CAM_RADIUS[state.fractalType] ?? 2.55;

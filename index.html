@@ -513,6 +513,50 @@
     }
     #model-note span { color: var(--muted); font-size: 12px; line-height: 1.5; }
 
+    /* Discover card. */
+    #discover {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      z-index: 11;
+      box-sizing: border-box;
+      width: min(460px, calc(100vw - 20px));
+      padding: 12px 16px 14px;
+      border-radius: 14px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(10px);
+      color: var(--fg);
+    }
+    #discover[hidden] { display: none; }
+    #discover header, #discover footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    #discover header { color: var(--muted); font-size: 11.5px; }
+    #discover h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; }
+    /* Room for the longest note, so the buttons stay put under the pointer. */
+    #discover p { margin: 0 0 10px; min-height: 6em; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    #discover button {
+      padding: 8px 11px;
+      white-space: nowrap;
+      border-radius: 9px;
+      border: 1px solid var(--panel-border);
+      background: rgba(6, 8, 16, 0.7);
+      color: var(--fg);
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    #discover button:hover:enabled { border-color: var(--accent); }
+    #discover button:disabled { opacity: 0.35; cursor: default; }
+    #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
+    #discover-count { white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    /* Beside the shape where there is room, rather than across the foot of it. */
+    @media (min-width: 900px) {
+      #discover { left: 18px; transform: none; width: clamp(264px, 25vw, 380px); }
+      #discover p { min-height: 10.5em; }
+    }
+    body.discovering #panel, body.discovering #model-note, body.discovering #nav-hint { display: none; }
+
     /* Navigation hint — only visible in explorer mode. */
     #nav-hint {
       position: fixed;
@@ -609,6 +653,7 @@
          the groups that were previously loose controls with no way to collapse
          them at all. Sections visible today open by default, so this reorganises
          the panel without hiding anything that was not already hidden. -->
+    <button id="btn-discover" title="See the shapes one after another, in random order, with a word about each">Discover shapes</button>
     <details id="sec-shape" open>
       <summary>Shape</summary>
       <!-- Shape menu. Organised by the branch of mathematics that defines each
@@ -874,6 +919,18 @@
   <aside id="model-note" aria-live="polite" role="button" tabindex="0"
          title="Click to dismiss — reappears when you pick another shape"><b></b><span></span></aside>
 
+  <!-- Discover: one shape after another, in random order. Takes the place of the panel
+       and the hints while it is open. -->
+  <section id="discover" aria-label="Discover shapes" hidden>
+    <header><span id="discover-kind"></span><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
+    <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
+    <footer>
+      <button id="discover-previous" title="Left arrow key">← Previous</button>
+      <span id="discover-count"></span>
+      <button id="discover-next" title="Right arrow key">Next →</button>
+    </footer>
+  </section>
+
   <div id="nav-hint">Drag to rotate · pinch or scroll to zoom · double-tap to freeze the view</div>
   <div id="fly-hint">WASD to move · Q/E down·up · drag to look · shift to sprint · scroll for speed</div>
 
@@ -911,6 +968,7 @@
     import { HUD_NAMES } from './src/shapes.js';
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
+    import { createDeck } from './src/deck.js';
 
     const canvas = document.getElementById('bg');
     const hud = document.getElementById('hud');
@@ -1609,11 +1667,12 @@
       // source of truth: picking a family or type refills it and, when that
       // changes the shape, fires its ordinary 'change' event, so everything that
       // already listens to it (renderer, note, shape maths) keeps working.
+      let goToShape, catalog;
       {
         const selShape = document.getElementById('sel-fractal');
         const selFamily = document.getElementById('sel-family');
         const selType = document.getElementById('sel-type');
-        const catalog = buildCatalog([...selShape.querySelectorAll('optgroup')].map((g) => ({
+        catalog = buildCatalog([...selShape.querySelectorAll('optgroup')].map((g) => ({
           label: g.label,
           family: g.dataset.family,
           options: [...g.querySelectorAll('option')].map((o) => ({ value: o.value, label: o.textContent })),
@@ -1635,6 +1694,12 @@
         show(pick(catalog, selShape.value, here.family, here.type));
         selFamily.addEventListener('change', () => show(pick(catalog, selShape.value, Number(selFamily.value), 0)));
         selType.addEventListener('change', () => show(pick(catalog, selShape.value, Number(selFamily.value), Number(selType.value))));
+        // Jump to any shape, keeping the pickers in step.
+        goToShape = (value) => {
+          const { family, type } = locate(catalog, value);
+          show(pick(catalog, value, family, type));
+          selShape.dispatchEvent(new Event('change'));
+        };
       }
 
       showNote(document.getElementById('sel-fractal').value);
@@ -1684,6 +1749,55 @@
       });
       btnReset.addEventListener('click', () => handle.resetView());
       syncModeUI();
+
+      // ---- Discover ---------------------------------------------------------
+      {
+        const card = document.getElementById('discover');
+        const part = (name) => document.getElementById(`discover-${name}`);
+        const selShape = document.getElementById('sel-fractal');
+        const everything = catalog.families.flatMap((f) => f.types.flatMap((t) => t.shapes.map((s) => s.value)));
+        let deck = null;   // kept when the card closes, so reopening carries on
+
+        const describe = () => {
+          const { family, type } = locate(catalog, deck.current);
+          const [title, text] = NOTES[deck.current];
+          part('kind').textContent = `${catalog.families[family].name} · ${catalog.families[family].types[type].label}`;
+          part('title').textContent = title;
+          part('text').textContent = text;
+          part('count').textContent = `${deck.position} of ${deck.size}`;
+          part('previous').disabled = !deck.hasPrevious;
+          // Get the next one ready once this one is up, not while it is starting.
+          const shown = deck.current;
+          handle.whenReady().then(() => {
+            if (!card.hidden && deck.current === shown) handle.prepareFractal(deck.upcoming);
+          }, () => {});
+        };
+        const step = (way) => {
+          if (way === 'previous' && !deck.hasPrevious) return;
+          goToShape(deck[way]());
+          describe();
+        };
+        const setOpen = (open) => {
+          card.hidden = !open;
+          document.body.classList.toggle('discovering', open);
+          if (!open) { document.getElementById('btn-discover').focus(); return; }
+          if (handle.info.fly) btnFly.click();
+          // Carry on with the same deck unless another shape was picked meanwhile.
+          if (deck?.current !== selShape.value) deck = createDeck(everything, selShape.value);
+          describe();
+          part('next').focus({ preventScroll: true });
+        };
+
+        document.getElementById('btn-discover').addEventListener('click', () => setOpen(true));
+        part('close').addEventListener('click', () => setOpen(false));
+        part('next').addEventListener('click', () => step('next'));
+        part('previous').addEventListener('click', () => step('previous'));
+        addEventListener('keydown', (e) => {
+          if (card.hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+          const act = { ArrowRight: () => step('next'), ArrowLeft: () => step('previous'), Escape: () => setOpen(false) }[e.key];
+          if (act) { e.preventDefault(); act(); }
+        });
+      }
 
       // ---- Shape maths -----------------------------------------------------
       // Sliders are generated from src/shape-params.js, never written by hand,
