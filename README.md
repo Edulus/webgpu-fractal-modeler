@@ -76,6 +76,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── favourites.js             shapes marked with a heart, kept in the browser (pure)
 │   ├── clip.js                   looping clips: frames to an MP4 or a GIF
 │   ├── mp4.js, gif.js            the two file formats (pure)
+│   ├── sound.js                  what music does to the picture
 │   ├── transition.js             how one shape gives way to the next
 │   ├── wiki.js                   each shape's Wikipedia article (pure)
 │   ├── link.js                   a shape and its colours as a web address (pure)
@@ -110,6 +111,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── deck.test.js              Discover shows everything once and can go back
 │   ├── favourites.test.js        favourites last between visits, storage or not
 │   ├── clip.test.js              the MP4 and GIF files read back correctly
+│   ├── sound.test.js             beats, noise, silence, and safe flashing
 │   ├── transition.test.js        where each transition starts and ends
 │   ├── wiki.test.js              every shape has an article
 │   ├── link.test.js              shared links bring everything back, and only that
@@ -321,6 +323,7 @@ Recommended canvas CSS:
 | `setColorCycle(rate)` | Palette-coordinate shift rate per second; `0` stops it. Re-indexes the selected palette without resetting accumulation. |
 | `setImageAdjust({exposure, contrast, saturation, hue})` | Post-chain image controls, any subset. `hue` is in turns. Does not reset accumulation. |
 | `setQuality(mode)` | `low`, `medium`, `high`, `ultra`, `auto` or `max`. See [Adaptive quality](#adaptive-quality). |
+| `setSound(sound)` | What music is doing: `{ presence, light, swell, shift, spin }`, from `src/sound.js`, or `null`. |
 | `setTransparent(bool)` | Toggle transparent embedding and opaque presentation modes. |
 | `setExplorer(bool)` | Toggle the full model-viewer preset. |
 | `setTravel({ far, x, y, turn })` | Show the shape further off, to one side or turned, without disturbing the view it comes back to. |
@@ -409,6 +412,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - ***Controls*** on the card opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
 - **Change shapes by** (on the card) picks how one shape gives way to the next: a starship voyage, a crossfade, a wave of light, shrink and grow, a fade through black, or a straight cut (`src/transition.js`). Only one shape is ever drawn at a time.
 - **A slider under the colours** changes the shape's own mathematics, on those that have any (`mainParam()`); the rest of its sliders are in the panel.
+- **React to music**, the bars beside the colours: the microphone hears what is playing, beats light the shape up and make it swell, the tune carries the colours along, and loud passages turn it faster (`src/sound.js`). Sound is measured as it arrives and never recorded or sent. Flashes stay under three a second.
 - **The W** after the description opens the shape's Wikipedia article, or the closest one there is (`src/wiki.js`).
 - **Make a video**: a 10 second loop without a seam, saved as an MP4 or an animated GIF (`src/clip.js`). It is not recorded from the screen: `film()` draws each frame for its own exact moment, so it is smooth however slow the GPU. The shape makes one turn, and the colours, the pulse and any change of shape each come round a whole number of times. The files are written by `src/mp4.js` and `src/gif.js`; H.264 comes from the browser's own encoder.
 - **Take a picture** and **Share a link**, on the card and under *View* in the panel. A picture is of the very moment the camera was tapped, centred and averaged over 48 samples (`picture()`); it is shown first, to save or discard, while everything waits. On a computer a dialog offers WhatsApp, Facebook, X, text message, email and copying; a phone shows its own share sheet. A link holds the shape, its palette or colours, and any slider that has been moved (`src/link.js`).
