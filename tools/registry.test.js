@@ -38,7 +38,7 @@ const maxId = names.length - 1;
 ok(names.length > 0, `registry parses (${names.length} shapes, ids 0..${maxId})`);
 ok(new Set(names).size === names.length, 'no two shapes share a name');
 ok(names.every((n, i) => IDS[n] === i), 'every name maps to its own index, so ids are contiguous from 0');
-ok(SHAPES.every((s) => ['surface', 'line', 'volume'].includes(s.kind)), 'every shape has a known kind');
+ok(SHAPES.every((s) => ['surface', 'line', 'volume', 'mesh'].includes(s.kind)), 'every shape has a known kind');
 ok(CAM_RADIUS.length === names.length && CAM_RADIUS.every((r) => Number.isFinite(r) && r > 0),
    `CAM_RADIUS has a positive entry per id (${CAM_RADIUS.length}/${names.length})`);
 
@@ -63,7 +63,7 @@ const unlabelled = options.filter((o) => !labelled.has(o));
 ok(unlabelled.length === 0, `every selectable shape has a wall label${unlabelled.length ? `: missing ${unlabelled}` : ''}`);
 
 // ---- Kinds reach the post chain as one uniform -------------------------------
-ok(names.every((_, i) => shapeKind(i) in KINDS) && new Set(Object.values(KINDS)).size === 3,
+ok(names.every((_, i) => shapeKind(i) in KINDS) && new Set(Object.values(KINDS)).size === 4,
    'every kind has its own number');
 ok(/d\[U\.shapeKind\] = KINDS\[kind\];/.test(bg), 'the renderer sends the kind from the registry');
 ok(composite.includes(`u.shapeKind == ${KINDS.line}.0`) && composite.includes(`u.shapeKind == ${KINDS.surface}.0`)

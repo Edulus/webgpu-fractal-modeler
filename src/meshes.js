@@ -1,0 +1,266 @@
+// meshes.js — surfaces that are given by a formula for their points rather than for
+// the distance to them. They cross themselves or have edges at infinity, so there is
+// no inside to trace towards; they are drawn as triangles instead.
+//
+// buildMesh() returns interleaved vertices and triangle indices. Points and tangents
+// have four coordinates because the Calabi-Yau surface lives in 4D and is turned
+// there before being projected; the others leave the fourth at zero. Tangents come
+// from the formulas, so the shading normal is exact at every vertex.
+//
+// Pure: no WebGPU, no DOM.
+
+const { PI, cos, sin, cosh, sinh, sqrt, abs, hypot, exp, min, max } = Math;
+const TAU = 2 * PI;
+
+// position 4, tangent 4, tangent 4, grid coordinates 2, tone, spare, occlusion 2
+// (seen from the side the normal points to, and from the other).
+export const VERTEX_FLOATS = 18;
+
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
+
+// Complex numbers as [re, im].
+const mul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const div = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+const power = (a, p) => { const r = hypot(a[0], a[1]) ** p, t = Math.atan2(a[1], a[0]) * p; return [r * cos(t), r * sin(t)]; };
+
+// Tangents of a map of the plane into space, by central differences in double
+// precision: good to about ten digits.
+function numericTangents(f, x, y, h = 1e-5) {
+  const along = (dx, dy) => { const a = f(x + dx, y + dy), b = f(x - dx, y - dy); return unit(a.map((v, i) => v - b[i])); };
+  return [along(h, 0), along(0, h)];
+}
+
+// ---- Klein bottle ----------------------------------------------------------------
+// Franzoni's bottle: a tube of varying radius swept along a teardrop. The two ends of
+// the sweep meet with the tube's cross-section reversed, which is what makes it
+// one-sided. t runs along the bottle and a round the tube.
+export function kleinPoint(t, a) {
+  const A = 20, B = 8, C = 5.5, D = 0.4;
+  // The direction of travel with its common factor 2 sin(t/2), zero at both ends,
+  // divided out.
+  const d = unit([A * cos(t / 2), B * sin(1.5 * t)]);
+  const inside = max(t * (TAU - t), 0);
+  const r = C - D * (t - PI) * sqrt(inside);
+  const x = A * (1 - cos(t)) - r * cos(a) * d[1];
+  const y = B * sin(t) * (1 - cos(t)) + r * cos(a) * d[0];
+  // Upright, and broadside to the opening view.
+  return [r * sin(a) / 17, (x - 22.6) / 17, y / 17];
+}
+
+// ---- Boy's surface ---------------------------------------------------------------
+// The Bryant-Kusner parametrisation: a disc whose opposite edge points coincide.
+export function boyPoint(x, y) {
+  const w = [x, y], w2 = mul(w, w), w3 = mul(w2, w), w4 = mul(w2, w2), w6 = mul(w3, w3);
+  const bottom = [w6[0] + sqrt(5) * w3[0] - 1, w6[1] + sqrt(5) * w3[1]];
+  const g1 = -1.5 * div(mul(w, [1 - w4[0], -w4[1]]), bottom)[1];
+  const g2 = -1.5 * div(mul(w, [1 + w4[0], w4[1]]), bottom)[0];
+  const g3 = div([1 + w6[0], w6[1]], bottom)[1] - 0.5;
+  const g = g1 * g1 + g2 * g2 + g3 * g3;
+  // Threefold axis upright.
+  return [g1 / g * 0.8, g3 / g * 0.8 + 0.85, -g2 / g * 0.8];
+}
+
+// ---- Costa's surface --------------------------------------------------------------
+// Gray's formula, in Weierstrass functions of the square lattice, summed from series
+// in q = exp(-pi) that gain nearly three digits a term.
+const E1 = 6.875185818020372;
+function weierstrass(x, y) {
+  // zeta gains a constant for each step of the lattice; p repeats exactly.
+  const across = Math.round(x), up = Math.round(y);
+  x -= across;
+  y -= up;
+  // cot and 1/sin^2 of pi z
+  const s = [sin(PI * x) * cosh(PI * y), cos(PI * x) * sinh(PI * y)];
+  const c = [cos(PI * x) * cosh(PI * y), -sin(PI * x) * sinh(PI * y)];
+  const cot = div(c, s), inv = div([1, 0], mul(s, s));
+  const zeta = [PI * x + PI * cot[0], PI * y + PI * cot[1]];
+  const p = [PI * PI * inv[0] - PI, PI * PI * inv[1]];
+  for (let n = 1; n <= 7; n++) {
+    const q = exp(-TAU * n), k = q / (1 - q), a = TAU * n * x, b = TAU * n * y;
+    zeta[0] += 4 * PI * k * sin(a) * cosh(b);
+    zeta[1] += 4 * PI * k * cos(a) * sinh(b);
+    p[0] -= 8 * PI * PI * n * k * cos(a) * cosh(b);
+    p[1] += 8 * PI * PI * n * k * sin(a) * sinh(b);
+  }
+  zeta[0] += PI * across;
+  zeta[1] -= PI * up;
+  return { zeta, p };
+}
+export function costaPoint(u, v) {
+  const o = weierstrass(u, v), a = weierstrass(u - 0.5, v), b = weierstrass(u, v - 0.5);
+  const k = PI / (2 * E1), d = [a.zeta[0] - b.zeta[0], a.zeta[1] - b.zeta[1]];
+  const x = 0.5 * (-o.zeta[0] + PI * u + PI * PI / (4 * E1) + k * d[0]);
+  const y = 0.5 * (o.zeta[1] + PI * v + PI * PI / (4 * E1) + k * (a.zeta[1] - b.zeta[1]));
+  const z = 0.25 * sqrt(TAU) * Math.log(hypot(o.p[0] - E1, o.p[1]) / hypot(o.p[0] + E1, o.p[1]));
+  return [x, z, y];
+}
+
+// ---- Calabi-Yau ------------------------------------------------------------------
+// The part of z1^n + z2^n = 1 that Hanson draws: n^2 patches, each the image of a
+// strip under powers of cosh and sinh. A complex curve's tangent plane is a complex
+// line, spanned by (z2^(n-1), -z1^(n-1)) and i times it, so the tangents are exact
+// even where the parametrisation has corners.
+export function calabiPoint(n, k1, k2, x, y) {
+  const z1 = mul(power([cosh(x) * cos(y), sinh(x) * sin(y)], 2 / n), [cos(TAU * k1 / n), sin(TAU * k1 / n)]);
+  const z2 = mul(power([cosh(x) * sin(y), -sinh(x) * cos(y)], 2 / n), [cos(TAU * k2 / n), sin(TAU * k2 / n)]);
+  const a = power(z2, n - 1), b = power(z1, n - 1);
+  const t = unit([a[0], a[1], -b[0], -b[1]]);
+  return { p: [...z1, ...z2], tu: t, tv: [-t[1], t[0], -t[3], t[2]] };
+}
+
+// ---- Assembly --------------------------------------------------------------------
+class Mesh {
+  constructor() { this.v = []; this.i = []; }
+
+  // A grid of (columns + 1) x (rows + 1) points. at(s, t), with s and t from 0 to 1,
+  // returns { p, tu, tv, grid, tone }.
+  patch(columns, rows, at) {
+    const first = this.v.length / VERTEX_FLOATS;
+    for (let j = 0; j <= rows; j++) {
+      for (let i = 0; i <= columns; i++) {
+        const { p, tu, tv, grid, tone } = at(i / columns, j / rows);
+        const four = (a) => [a[0], a[1], a[2], a[3] ?? 0];
+        this.v.push(...four(p), ...four(tu), ...four(tv), grid[0], grid[1], tone, 0, 1, 1);
+      }
+    }
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < columns; i++) {
+        const a = first + j * (columns + 1) + i, b = a + columns + 1;
+        this.i.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  }
+}
+
+// How much of the sky each vertex sees, on either side of the surface: the mesh is
+// flattened along each of a spread of directions, and a vertex is in the open where
+// nothing lies above it.
+function bakeOcclusion(vertices, indices, reach) {
+  const DIRECTIONS = 64, SIZE = 96;
+  const count = vertices.length / VERTEX_FLOATS;
+  const depth = new Float32Array(SIZE * SIZE);
+  const normals = new Float32Array(count * 3);
+  const open = new Float32Array(count * 2), total = new Float32Array(count * 2);
+  const at = (i, k) => vertices[i * VERTEX_FLOATS + k];
+  const used = [];
+  for (let i = 0; i < count; i++) {
+    const n = unit(cross([at(i, 4), at(i, 5), at(i, 6)], [at(i, 8), at(i, 9), at(i, 10)]));
+    normals.set(n, i * 3);
+    if (hypot(at(i, 0), at(i, 1), at(i, 2)) <= reach) used.push(i);
+  }
+  const cell = new Int32Array(count), height = new Float32Array(count);
+  for (let k = 0; k < DIRECTIONS; k++) {
+    const y = 1 - (2 * k + 1) / DIRECTIONS, r = sqrt(1 - y * y), a = k * 2.39996323;
+    const d = [r * cos(a), y, r * sin(a)];
+    const right = unit(cross(abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], d)), up = cross(d, right);
+    depth.fill(-1e9);
+    for (const i of used) {
+      const p = [at(i, 0), at(i, 1), at(i, 2)];
+      const px = min(SIZE - 1, max(0, Math.floor((dot3(p, right) / reach * 0.5 + 0.5) * SIZE)));
+      const py = min(SIZE - 1, max(0, Math.floor((dot3(p, up) / reach * 0.5 + 0.5) * SIZE)));
+      cell[i] = py * SIZE + px;
+      height[i] = dot3(p, d);
+      depth[cell[i]] = max(depth[cell[i]], height[i]);
+    }
+    for (const i of used) {
+      const facing = normals[i * 3] * d[0] + normals[i * 3 + 1] * d[1] + normals[i * 3 + 2] * d[2];
+      const side = i * 2 + (facing > 0 ? 0 : 1), weight = abs(facing);
+      total[side] += weight;
+      // A slanted surface rises within its own cell; allow for that.
+      const slack = (2 * reach / SIZE) * (1.5 + 1.5 * sqrt(1 - weight * weight) / max(weight, 0.15));
+      if (depth[cell[i]] - height[i] < slack) open[side] += weight;
+    }
+  }
+  for (const i of used) {
+    for (const s of [0, 1]) vertices[i * VERTEX_FLOATS + 16 + s] = total[i * 2 + s] ? open[i * 2 + s] / total[i * 2 + s] : 1;
+  }
+  // A finite spread of directions leaves speckle: average it over neighbours.
+  const sum = new Float32Array(count * 2), weight = new Float32Array(count);
+  for (let round = 0; round < 6; round++) {
+    sum.fill(0);
+    weight.fill(0);
+    for (let k = 0; k < indices.length; k += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = indices[k + e], b = indices[k + (e + 1) % 3];
+        sum[a * 2] += at(b, 16); sum[a * 2 + 1] += at(b, 17); weight[a]++;
+        sum[b * 2] += at(a, 16); sum[b * 2 + 1] += at(a, 17); weight[b]++;
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      if (!weight[i]) continue;
+      for (const s of [0, 1]) vertices[i * VERTEX_FLOATS + 16 + s] = 0.5 * at(i, 16 + s) + 0.5 * sum[i * 2 + s] / weight[i];
+    }
+  }
+}
+
+const BUILDERS = {
+  kleinbottle(mesh) {
+    mesh.patch(320, 112, (s, r) => {
+      // Rows gather at the ends, where the radius changes as the square root of t.
+      const t = s * s * (3 - 2 * s) * TAU, a = r * TAU;
+      // The formula stops at the ends, so its tangents are taken just inside.
+      const [tu, tv] = numericTangents(kleinPoint, min(TAU - 2e-5, max(2e-5, t)), a);
+      return { p: kleinPoint(t, a), tu, tv, grid: [s * 36, r * 12], tone: 0.5 - 0.34 * cos(t) };
+    });
+  },
+  boy(mesh) {
+    mesh.patch(384, 128, (s, r) => {
+      const a = s * TAU, x = r * cos(a), y = r * sin(a);
+      const [tu, tv] = numericTangents(boyPoint, x, y);
+      // The rim is glued to itself half a turn round, where cos(6a) repeats.
+      return { p: boyPoint(x, y), tu, tv, grid: [s * 36, r * 8], tone: 0.2 + 0.5 * r * r + 0.12 * r * r * cos(6 * a) };
+    });
+  },
+  costa(mesh) {
+    // Points crowd towards the lattice points, where the surface runs off to
+    // infinity, and never land on them.
+    const N = 224, warp = (s) => { const t = s + 0.5 / N; return t - 0.86 * sin(2 * TAU * t) / (2 * TAU); };
+    mesh.patch(N, N, (s, r) => {
+      const u = warp(s), v = warp(r), p = costaPoint(u, v);
+      const [tu, tv] = numericTangents(costaPoint, u, v, 1e-6);
+      // Tipped towards the opening view, which would otherwise see it edge-on.
+      const lean = ([x, y, z]) => [x * cos(0.5) + y * sin(0.5), y * cos(0.5) - x * sin(0.5), z];
+      return { p: lean(p).map((c) => c / COSTA_REACH), tu: lean(tu), tv: lean(tv), grid: [s * 24, r * 24], tone: 0.42 + 0.16 * Math.tanh(p[1]) };
+    });
+    // Triangles round those points would close the ends off with a false disc.
+    const far = (i) => hypot(mesh.v[i * VERTEX_FLOATS], mesh.v[i * VERTEX_FLOATS + 1], mesh.v[i * VERTEX_FLOATS + 2]) > 6;
+    const kept = [];
+    for (let k = 0; k < mesh.i.length; k += 3) {
+      if (!far(mesh.i[k]) && !far(mesh.i[k + 1]) && !far(mesh.i[k + 2])) kept.push(mesh.i[k], mesh.i[k + 1], mesh.i[k + 2]);
+    }
+    mesh.i = kept;
+  },
+  calabiyau(mesh, { degree }) {
+    const n = degree, cells = n <= 4 ? 56 : n <= 6 ? 40 : 30;
+    for (let k1 = 0; k1 < n; k1++) {
+      for (let k2 = 0; k2 < n; k2++) {
+        mesh.patch(cells, cells, (s, r) => {
+          // Steps shorten towards the corners, where the surface turns fastest.
+          const x = (2 * s - 1) * abs(2 * s - 1), y = (PI / 2) * (r * r * (3 - 2 * r));
+          return { ...calabiPoint(n, k1, k2, x, y), grid: [s * 6, r * 6], tone: ((k1 + k2) % n) / n * 0.62 + 0.05 };
+        });
+      }
+    }
+  },
+};
+
+// How far from its centre Costa's surface is cut off, in the formula's own units,
+// when its reach slider reads 1.
+export const COSTA_REACH = 3.2;
+
+// name: a mesh shape. values: its parameters. Only some change the mesh itself.
+export function buildMesh(name, values = {}) {
+  const mesh = new Mesh();
+  BUILDERS[name](mesh, values);
+  const vertices = new Float32Array(mesh.v);
+  // The Calabi-Yau surface turns in 4D, so nothing baked in 3D would stay true.
+  if (name !== 'calabiyau') bakeOcclusion(vertices, mesh.i, name === 'costa' ? 2.4 : 1.6);
+  return { vertices, indices: new Uint32Array(mesh.i) };
+}
+
+// Changes exactly when buildMesh() would return something else.
+export function meshKey(name, values = {}) {
+  return name === 'calabiyau' ? `${name}:${values.degree}` : name;
+}

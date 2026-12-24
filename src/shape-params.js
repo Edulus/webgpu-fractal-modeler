@@ -135,6 +135,17 @@ function periodicSheet(cell, wall, wallMax) {
   ];
 }
 
+// Windows cut into a mesh, so that one can see inside. Always slot 3.
+const windows = (value) => ({
+  slot: 3, key: 'windows', label: 'Windows',
+  min: 0, max: 0.94, step: 0.01, default: value,
+  domain: 'geometry',
+  constraint: { kind: 'free' },
+  note: 'Opens a rounded window in every cell of a grid drawn on the surface. At 0 it '
+      + 'is solid; at the top only a net of thin strips is left. The surface itself '
+      + 'does not change, and nothing is traced, so every value is safe.',
+});
+
 const strandThickness = {
   slot: 0, key: 'thickness', label: 'Thickness',
   min: 0.35, max: 1.4, step: 0.01, default: 1,
@@ -146,6 +157,33 @@ const strandThickness = {
 };
 
 export const SHAPE_PARAMS = {
+  kleinbottle: [windows(0.7)],
+  boy: [windows(0)],
+  costa: [
+    {
+      slot: 0, key: 'reach', label: 'Reach',
+      min: 0.5, max: 2.4, step: 0.01, default: 1.5,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'How far out the surface is followed before it is cut off; the picture is '
+          + 'scaled so that the cut stays the same size. The surface has no end. '
+          + 'Beyond 2.4 the middle, where everything happens, becomes too small.',
+    },
+    windows(0),
+  ],
+  calabiyau: [
+    ...fourDimensional().filter((p) => p.key === 'turn4d' || p.key === 'spin4d'),
+    {
+      slot: 2, key: 'degree', label: 'Degree',
+      min: 3, max: 8, step: 1, default: 5, integer: true,
+      domain: 'geometry',
+      constraint: { kind: 'free' },
+      note: 'The power n in the equation, which gives n squared patches. 5 is the case '
+          + 'from string theory. Each degree is a new mesh, built when it is chosen; '
+          + 'above 8 the patches are too small to tell apart.',
+    },
+    windows(0),
+  ],
   lidinoid: periodicSheet(1.5, 0.13, 0.5),
   fischerkoch: periodicSheet(1.5, 0.2, 0.7),
   chmutov: [

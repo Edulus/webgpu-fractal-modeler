@@ -203,7 +203,7 @@ fn surfaceCoverage(uv : vec2<f32>) -> f32 {
 
 fn resolveSceneEdgeAA(uv : vec2<f32>) -> vec4<f32> {
   let base = resolveSceneUpscaled(uv);
-  let surfaceType = u.shapeKind == ${KINDS.surface}.0;
+  let surfaceType = u.shapeKind == ${KINDS.surface}.0 || u.shapeKind == ${KINDS.mesh}.0;
   let aaStrength = clamp((1.0 - u.qualityScale) * 2.0, 0.0, 1.0);
   // Once the average has more than one sample in it the silhouette is already
   // antialiased properly, by up to 96 jittered samples of the real surface.

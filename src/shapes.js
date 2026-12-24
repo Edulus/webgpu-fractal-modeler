@@ -8,6 +8,7 @@
 //   kind  'surface'  distance-estimated, sphere-traced
 //         'line'     an ODE trajectory drawn as a line strip (attractors.js)
 //         'volume'   a density field
+//         'mesh'     triangles, for surfaces that cross themselves (meshes.js)
 //   cam   orbit distance in world units
 //   de    surfaces only: the WGSL expression that evaluates the estimator.
 //         raymarchWGSL() compiles a shader around it, so estimators shared by
@@ -124,6 +125,11 @@ export const SHAPES = [
   { name: 'lidinoid', kind: 'surface', cam: 3.2, de: 'catTwisted(pos, true)' },  // 83
   { name: 'fischerkoch', kind: 'surface', cam: 3.2, de: 'catTwisted(pos, false)' },  // 84
   { name: 'chmutov', kind: 'surface', cam: 3.4, de: 'catChmutov(pos)' },  // 85
+  // ---- Meshes (meshes.js, mesh.wgsl.js) ----
+  { name: 'kleinbottle', kind: 'mesh', cam: 3.4 },  // 86
+  { name: 'boy', kind: 'mesh', cam: 3.2 },  // 87
+  { name: 'costa', kind: 'mesh', cam: 3.5 },  // 88
+  { name: 'calabiyau', kind: 'mesh', cam: 3.7 },  // 89
 ];
 
 export const SHAPE_NAMES = SHAPES.map((s) => s.name);
@@ -133,7 +139,7 @@ export const FRACTAL_IDS = Object.fromEntries(SHAPES.map((s, i) => [s.name, i]))
 export const CAM_RADIUS = SHAPES.map((s) => s.cam);
 
 // Kind -> the number the uniform block carries for the post chain.
-export const KINDS = { surface: 0, line: 1, volume: 2 };
+export const KINDS = { surface: 0, line: 1, volume: 2, mesh: 3 };
 
 export function shapeKind(id) {
   return SHAPES[id]?.kind ?? 'surface';

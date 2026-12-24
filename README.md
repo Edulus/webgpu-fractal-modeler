@@ -30,7 +30,7 @@ mathematicians named there.
 
 ## Included models
 
-67 shapes in seven families, chosen in the demo with a Family → Type → Shape
+90 shapes in eight families, chosen in the demo with a Family → Type → Shape
 picker. The full table, how shapes are registered, and what comes next are in
 [docs/SHAPE_CATALOG.md](docs/SHAPE_CATALOG.md).
 
@@ -46,13 +46,17 @@ picker. The full table, how shapes are registered, and what comes next are in
   tetrahedral–octahedral, rhombic dodecahedral, Kelvin); an icosahedral
   quasicrystal.
 - **Surfaces** — triply periodic minimal surfaces (gyroid, Schwarz P and D,
-  Neovius, Schoen I-WP); algebraic surfaces (Barth sextic, Cayley cubic, Clebsch
-  cubic, Kummer quartic); ruled surfaces as string models; horn and spindle tori,
-  linked tori, a genus-two surface; metaballs and a superquadric.
+  Neovius, Schoen I-WP, Lidinoid, Fischer–Koch S); algebraic surfaces (Barth sextic, Cayley cubic, Clebsch
+  cubic, Kummer quartic, Chmutov); ruled surfaces as string models; horn and spindle tori,
+  linked tori, a genus-two surface; the Klein bottle, Boy's surface and Costa's
+  surface; metaballs and a superquadric.
 - **Polyhedra** — stella octangula and the small stellated, great, and great
   stellated dodecahedra; compounds of five tetrahedra and five cubes.
 - **Curves and dynamics** — nine strange attractors: Aizawa, Lorenz, Rössler,
-  Thomas, Halvorsen, Dadras, Chen, Sprott (case B), Rabinovich–Fabrikant.
+  Thomas, Halvorsen, Dadras, Chen, Sprott (case B), Rabinovich–Fabrikant; eight
+  knots and links.
+- **Higher dimensions** — the six regular 4D polytopes, the Hopf fibration, the
+  Clifford torus and a Calabi–Yau cross-section.
 - **Fields and assemblies** — the Cosmic Web volume; ziggurat and cube-stack
   assemblies.
 
@@ -72,6 +76,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── shape-params.js           per-shape parameter registry + constraints (pure)
 │   ├── shapes.js                 THE shape registry: ids, kinds, orbit distances (pure)
 │   ├── polytopes.js              the six regular 4D polytopes, derived from their mirrors (pure)
+│   ├── meshes.js                 surfaces built as triangles: Klein bottle, Boy, Costa, Calabi-Yau (pure)
 │   ├── knots.js                  knots as sums of waves, and their generated WGSL (pure)
 │   ├── load.js                   keeps slow graphics hardware responsive (pure)
 │   ├── support.js                what to say when WebGPU cannot start (pure)
@@ -83,6 +88,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │       ├── engel.wgsl.js         generated plesiohedron tables + its estimator
 │       ├── catalog.wgsl.js       estimators for the catalogue shapes (ids 38+)
 │       ├── fourd.wgsl.js         4D objects projected from the 3-sphere
+│       ├── mesh.wgsl.js          triangle surfaces, their shadows and windows
 │       ├── knots.wgsl.js         knots and links as tubes
 │       ├── material.wgsl.js      assembles one raymarch shader (and clearance probe) per shape
 │       ├── composite.wgsl.js     palette resolve, bloom, image controls, tonemap
@@ -96,6 +102,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── recovery.test.js          GPU device-loss recovery decisions
 │   ├── colorcycle.test.js        palette-cycle and image-control arithmetic
 │   ├── kleinpack.test.js         sphere-packing construction and estimator
+│   ├── mesh.test.js              gluings, minimality and equations of the triangle surfaces
 │   ├── attractor.test.js         attractor fits and Lyapunov exponents
 │   ├── engel.test.js             plesiohedron tables, tiling and Lipschitz bound
 │   ├── quality.test.js           governor behaviour against simulated devices
