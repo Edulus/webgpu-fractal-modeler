@@ -539,9 +539,15 @@
     #discover[hidden] { display: none; }
     #discover header, #discover footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     #discover header { color: var(--muted); font-size: 11.5px; }
+    #discover header span { flex: 1; }
+    #discover footer + footer { margin-top: 8px; }
+    #discover footer + footer button { flex: 1; padding: 6px 4px; font-size: 12px; color: var(--muted); }
+    #discover footer + footer button.on { border-color: var(--accent); color: var(--fg); }
+    /* Time left before auto-play moves on. */
+    #discover-timer { position: absolute; left: 14px; right: 14px; top: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; }
     #discover h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 600; }
-    /* Room for the longest note, so the buttons stay put under the pointer. */
-    #discover p { margin: 0 0 10px; min-height: 6em; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    /* The card grows upwards, so the buttons stay put under the pointer. */
+    #discover p { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
     #discover button {
       padding: 8px 11px;
       white-space: nowrap;
@@ -555,12 +561,13 @@
     }
     #discover button:hover:enabled { border-color: var(--accent); }
     #discover button:disabled { opacity: 0.35; cursor: default; }
+    #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
+    #discover #discover-heart.on { color: #ff6b8b; }
     #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
     #discover-count { white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
     /* Beside the shape where there is room, rather than across the foot of it. */
-    @media (min-width: 900px) {
+    @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
       #discover { left: 18px; transform: none; width: clamp(264px, 25vw, 380px); }
-      #discover p { min-height: 10.5em; }
     }
     body.discovering #panel, body.discovering #model-note, body.discovering #nav-hint { display: none; }
 
@@ -929,12 +936,17 @@
   <!-- Discover: one shape after another, in random order. Takes the place of the panel
        and the hints while it is open. -->
   <section id="discover" aria-label="Discover shapes" hidden>
-    <header><span id="discover-kind"></span><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
+    <div id="discover-timer"></div>
+    <header><span id="discover-kind"></span><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <footer>
       <button id="discover-previous" title="Left arrow key">← Previous</button>
       <span id="discover-count"></span>
       <button id="discover-next" title="Right arrow key">Next →</button>
+    </footer>
+    <footer>
+      <button id="discover-play" title="Move to the next shape every 15 seconds">▶ Auto-play</button>
+      <button id="discover-only" aria-pressed="false"></button>
     </footer>
   </section>
 
@@ -968,14 +980,15 @@
   <script type="module">
     import { initFractalBackground } from './src/fractal-bg.js';
     import * as PaletteIO from './src/palette-io.js';
-    import { PALETTE_GROUPS, previewColors } from './src/palettes.js';
+    import { PALETTE_GROUPS, previewColors, paletteVariety, DEFAULT_PALETTE } from './src/palettes.js';
     import { installRendererDiagnostics, formatDiagnosticsPanel } from './src/diagnostics.js';
     import { TOUR_STEPS, STEP_MS, tourStateAt, bootPhaseAt } from './src/tour.js';
     import { paramsFor, effectiveRange } from './src/shape-params.js';
     import { HUD_NAMES } from './src/shapes.js';
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
-    import { createDeck } from './src/deck.js';
+    import { createDeck, createFavouringDeck } from './src/deck.js';
+    import { createFavourites } from './src/favourites.js';
 
     const canvas = document.getElementById('bg');
     const hud = document.getElementById('hud');
@@ -1768,7 +1781,75 @@
         const part = (name) => document.getElementById(`discover-${name}`);
         const selShape = document.getElementById('sel-fractal');
         const everything = catalog.families.flatMap((f) => f.types.flatMap((t) => t.shapes.map((s) => s.value)));
-        let deck = null;   // kept when the card closes, so reopening carries on
+        const favourites = createFavourites(everything);
+        const PLAY_MS = 15000;
+        // Decks are kept when the card closes, so reopening carries on. While only
+        // favourites are being shown, allShapes holds the place in the full deck.
+        let deck = null, allShapes = null, only = false;
+        let palettes = null, unsaved = null;
+        let playing = false, timer = null;
+        let shiftBefore = null;
+
+        // ---- Auto-play: the bar across the top of the card is the clock.
+        const restartTimer = () => {
+          timer?.cancel();
+          timer = null;
+          if (!playing) return;
+          const shown = deck.current;
+          // Counted from when the shape is up, so a slow one still gets its time.
+          const start = () => {
+            if (!playing || timer || deck.current !== shown) return;
+            timer = part('timer').animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], PLAY_MS);
+            timer.onfinish = () => step('next');
+            if (document.hidden) timer.pause();
+          };
+          handle.whenReady().then(start, start);
+        };
+        const setPlaying = (on) => {
+          playing = on;
+          part('play').textContent = on ? '❚❚ Pause' : '▶ Auto-play';
+          part('play').classList.toggle('on', on);
+          restartTimer();
+        };
+        // Someone turning the shape is looking at it: give them the full time again.
+        canvas.addEventListener('pointerdown', () => timer?.pause());
+        for (const done of ['pointerup', 'pointercancel']) addEventListener(done, () => { if (timer?.playState === 'paused') restartTimer(); });
+        canvas.addEventListener('wheel', () => { if (timer) restartTimer(); }, { passive: true });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else timer?.play(); });
+
+        // ---- Colours: a new palette with each shape, shifting at full speed.
+        // Those with many different colours, the psychedelic ones twice as often as the rest.
+        const VARIED = 0.17;
+        const psychedelic = Object.keys(PALETTE_GROUPS.find(([name]) => name === 'Psychedelic')[1]);
+        const otherPalettes = () => {
+          const saved = PaletteIO.listSavedPalettes();
+          return [...selPalette.options].map((o) => o.value).filter((key) => !psychedelic.includes(key)
+            && paletteVariety(key.startsWith('saved:') ? saved[key.slice(6)] : previewColors(key)) >= VARIED);
+        };
+        const setShift = (value) => {
+          const speed = document.getElementById('cycle-speed');
+          speed.value = value;
+          speed.dispatchEvent(new Event('input'));
+        };
+        const stepPalette = (way) => {
+          if (!selPalette.value && loaded) unsaved = loaded;
+          const key = palettes[way]();
+          if (key) { choosePalette(key); return; }
+          // Back at one that was loaded but never saved.
+          if (!unsaved) return;
+          selPalette.value = '';
+          markStrip();
+          applyColors(unsaved, 'Loaded palette', false);
+        };
+
+        // Where the card lies across the foot of the picture, raise the shape into what is
+        // left above it.
+        const makeRoom = () => {
+          const at = card.getBoundingClientRect(), view = canvas.getBoundingClientRect();
+          const across = !card.hidden && at.width > view.width * 0.55;
+          handle.setViewShift(across ? (view.bottom - at.top) / 2 / view.height : 0);
+        };
+        addEventListener('resize', makeRoom);
 
         const describe = () => {
           const { family, type } = locate(catalog, deck.current);
@@ -1778,28 +1859,82 @@
           part('text').textContent = text;
           part('count').textContent = `${deck.position} of ${deck.size}`;
           part('previous').disabled = !deck.hasPrevious;
+          showHearts();
+          restartTimer();
           // Get the next one ready once this one is up, not while it is starting.
           const shown = deck.current;
           handle.whenReady().then(() => {
-            if (!card.hidden && deck.current === shown) handle.prepareFractal(deck.upcoming);
+            if (card.hidden || deck.current !== shown) return;
+            makeRoom();
+            handle.prepareFractal(deck.upcoming);
           }, () => {});
         };
+        const showHearts = () => {
+          const loved = favourites.has(deck.current), count = favourites.all.length;
+          part('heart').textContent = loved ? '♥' : '♡';
+          part('heart').title = loved ? 'Remove from favourites' : 'Add to favourites';
+          part('heart').classList.toggle('on', loved);
+          part('heart').setAttribute('aria-pressed', loved);
+          part('only').textContent = only ? 'Show all shapes' : `♥ Favourites · ${count}`;
+          part('only').title = only ? '' : count ? 'Show only your favourites' : 'Press the heart on a shape to add it';
+          part('only').disabled = !only && count === 0;
+          part('only').classList.toggle('on', only);
+          part('only').setAttribute('aria-pressed', only);
+        };
+
         const step = (way) => {
           if (way === 'previous' && !deck.hasPrevious) return;
-          goToShape(deck[way]());
+          const loved = favourites.all;
+          if (only && loved.length === 0) { showOnly(false); return; }
+          // One was taken off since these were shuffled: shuffle those that remain.
+          if (only && way === 'next' && loved.length !== deck.size) deck = createDeck(loved, loved[Math.floor(Math.random() * loved.length)]);
+          else deck[way]();
+          stepPalette(way);
+          goToShape(deck.current);
           describe();
         };
+        const showOnly = (on) => {
+          only = on;
+          if (on) {
+            allShapes = deck;
+            const loved = favourites.all;
+            deck = createDeck(loved, loved.includes(deck.current) ? deck.current : loved[Math.floor(Math.random() * loved.length)]);
+          } else {
+            deck = allShapes;
+          }
+          if (deck.current !== selShape.value) { stepPalette('next'); goToShape(deck.current); }
+          describe();
+        };
+
         const setOpen = (open) => {
           card.hidden = !open;
           document.body.classList.toggle('discovering', open);
-          if (!open) { document.getElementById('btn-discover').focus(); return; }
+          if (!open) {
+            setPlaying(false);
+            makeRoom();
+            if (shiftBefore !== null) setShift(shiftBefore);
+            document.getElementById('btn-discover').focus();
+            return;
+          }
           if (handle.info.fly) btnFly.click();
-          // Carry on with the same deck unless another shape was picked meanwhile.
-          if (deck?.current !== selShape.value) deck = createDeck(everything, selShape.value);
+          // Someone who asked their system for less motion keeps their own setting.
+          shiftBefore = handle.info.reducedMotion ? null : document.getElementById('cycle-speed').value;
+          if (shiftBefore !== null) setShift(document.getElementById('cycle-speed').max);
+          // Carry on with the same decks unless something else was picked meanwhile.
+          if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
+          const others = otherPalettes();
+          if (palettes?.current !== selPalette.value || palettes.size !== psychedelic.length + others.length) {
+            palettes = createFavouringDeck(psychedelic, others, selPalette.value);
+            // Nobody chose the one the page starts with.
+            if (selPalette.value === DEFAULT_PALETTE) stepPalette('next');
+          }
           describe();
           part('next').focus({ preventScroll: true });
         };
 
+        part('heart').addEventListener('click', () => { favourites.toggle(deck.current); showHearts(); });
+        part('only').addEventListener('click', () => showOnly(!only));
+        part('play').addEventListener('click', () => setPlaying(!playing));
         document.getElementById('btn-discover').addEventListener('click', () => setOpen(true));
         part('close').addEventListener('click', () => setOpen(false));
         part('next').addEventListener('click', () => step('next'));

@@ -148,6 +148,7 @@ export async function initFractalBackground(canvas, options = {}) {
     inFlight: 0,          // frames submitted and not yet finished
     finishedAt: 0,        // when the last one finished
     restUntil: 0,         // the GPU is left idle until then
+    viewShift: 0,         // how far the picture is raised, in clip space
     refit: false,         // relief changed: resize as the next frame is drawn
     rested: false,        // the coming frame was held back, so its spacing is ours
     // runtime
@@ -474,6 +475,7 @@ export async function initFractalBackground(canvas, options = {}) {
     d[U.resolution + 1] = targets.height;
     d[U.time] = rm ? 1.7 : t;
     d[U.fov] = FOV;
+    d[U.viewShift] = state.viewShift;
     d.set(state.lastCamPos, U.camPos);
     d.set(state.lastCamTarget, U.camTarget);
     d[U.yaw] = yaw;
@@ -1613,6 +1615,16 @@ export async function initFractalBackground(canvas, options = {}) {
     // Resolves once the current shape's shaders are compiled. Nothing needs to
     // wait for it: the last frame stays up and the new shape appears when ready.
     whenReady() { return state.gpu ? state.gpu.shape(state.fractalType).ready : Promise.resolve(); },
+    // Raise the picture by a share of the canvas height, clear of something laid over
+    // its foot. A lens shift: the shape keeps its size and perspective.
+    setViewShift(share) {
+      const shift = Math.min(0.5, Math.max(0, Number(share) || 0)) * 2;
+      if (shift === state.viewShift) return;
+      state.viewShift = shift;
+      state.temporal.historyValid = false;
+      state.accumSamples = 0;
+      if (!state.running && state.gpu) renderFrame(performance.now());
+    },
     // Compile a shape's shaders ahead of time, so that switching to it is quick.
     prepareFractal(name) { if (state.gpu && name in FRACTAL_IDS) state.gpu.shape(FRACTAL_IDS[name]).ready.catch(() => {}); },
     setFractal(name) {

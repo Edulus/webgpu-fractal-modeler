@@ -72,6 +72,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── camera.js                 camera rate maths (pure, no WebGPU)
 │   ├── palette-io.js             palette import and persistence (pure)
 │   ├── deck.js                   Discover's shuffled order, with a way back (pure)
+│   ├── favourites.js             shapes marked with a heart, kept in the browser (pure)
 │   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
 │   ├── quality.js                adaptive-quality governor (pure, no WebGPU)
 │   ├── tour.js                   boot-tour steps and timing (pure, no DOM)
@@ -101,6 +102,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── param-extremes.html       renders every shape parameter at min/default/max
 │   ├── camera.test.js            camera unit tests (node tools/camera.test.js)
 │   ├── deck.test.js              Discover shows everything once and can go back
+│   ├── favourites.test.js        favourites last between visits, storage or not
 │   ├── palette.test.js           palette import/persistence unit tests
 │   ├── recovery.test.js          GPU device-loss recovery decisions
 │   ├── colorcycle.test.js        palette-cycle and image-control arithmetic
@@ -311,6 +313,7 @@ Recommended canvas CSS:
 | `setQuality(mode)` | `low`, `medium`, `high`, `ultra`, `auto` or `max`. See [Adaptive quality](#adaptive-quality). |
 | `setTransparent(bool)` | Toggle transparent embedding and opaque presentation modes. |
 | `setExplorer(bool)` | Toggle the full model-viewer preset. |
+| `setViewShift(share)` | Raise the picture by a share of the canvas height, up to half, without changing its size or perspective. |
 | `setFly(bool)` | Toggle free flight; interior models drop their bounding clip. |
 | `setAccumulate(bool)` | Toggle progressive accumulation while the view is still. |
 | `setFlySpeed(n)` | Set the travel speed multiplier. |
@@ -384,6 +387,11 @@ Changing any parameter clears the progressive average, or the converged frame wo
 ## Discover
 
 **Discover shapes**, at the top of the panel, shows the shapes one after another in random order, each with a short description. Next and Previous are buttons or the arrow keys; Esc closes the card and leaves the shape open with its controls. Every shape appears once before any repeats (`src/deck.js`), and the next one's shaders are compiled in advance.
+
+- **Auto-play** moves on every 15 seconds, counted from when the shape is up. It waits while the shape is being turned or the tab is hidden, then gives it the full time again.
+- **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum. Closing the card keeps the palette and puts the shift back. Shift is left alone when the system asks for reduced motion.
+- **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
+- **Favourites:** the heart marks a shape, and *Favourites* shows only those, in random order. They are kept in the browser (`src/favourites.js`).
 
 ## Built-in palettes and the pulse
 
