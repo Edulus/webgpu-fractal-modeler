@@ -1934,8 +1934,8 @@
           if (handle.info.fly) btnFly.click();
           // Someone who asked their system for less motion keeps their own setting.
           before = handle.info.reducedMotion ? null : [shift.value, pulse.value];
-          // Full shift and a gentle pulse, unless a pulse is already set.
-          if (before) setMotion([shift.max, Number(pulse.value) || 1]);
+          // Full shift and a steady pulse, unless a pulse is already set.
+          if (before) setMotion([shift.max, Number(pulse.value) || 3]);
           // Carry on with the same decks unless something else was picked meanwhile.
           if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
           const others = otherPalettes();
@@ -1951,7 +1951,7 @@
         part('heart').addEventListener('click', () => { favourites.toggle(deck.current); showHearts(); });
         part('only').addEventListener('click', () => showOnly(!only));
         part('play').addEventListener('click', () => setPlaying(!playing));
-        document.getElementById('btn-discover').addEventListener('click', () => setOpen(true));
+        document.getElementById('btn-discover').addEventListener('click', () => { setOpen(true); setPlaying(true); });
         part('close').addEventListener('click', () => setOpen(false));
         part('controls').addEventListener('click', () => {
           setOpen(false);

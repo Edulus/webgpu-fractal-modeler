@@ -388,8 +388,8 @@ Changing any parameter clears the progressive average, or the converged frame wo
 
 **Discover shapes**, at the top of the panel, shows the shapes one after another in random order, each with a short description. Next and Previous are buttons or the arrow keys; Esc closes the card and leaves the shape open with its controls. Every shape appears once before any repeats (`src/deck.js`), and the next one's shaders are compiled in advance.
 
-- **Auto-play** moves on every 15 seconds, counted from when the shape is up, with a bar along the card's top edge showing how far along it is. It waits while the shape is being turned or the tab is hidden, then gives it the full time again.
-- **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with a gentle *Pulse* (a pulse already set is kept). Closing the card keeps the palette and puts both back. Both are left alone when the system asks for reduced motion.
+- **Auto-play** starts when Discover is opened and moves on every 15 seconds, counted from when the shape is up, with a bar along the card's top edge showing how far along it is. It waits while the shape is being turned or the tab is hidden, then gives it the full time again.
+- **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum with *Pulse* at 3 of 5 (a pulse already set is kept). Closing the card keeps the palette and puts both back. Both are left alone when the system asks for reduced motion.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
 - **The card names the palette in use**, and *Controls* opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
 - **Favourites:** the heart marks a shape, and *Favourites* shows only those, in random order. They are kept in the browser (`src/favourites.js`).
