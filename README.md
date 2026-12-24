@@ -391,6 +391,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - **Auto-play** moves on every 15 seconds, counted from when the shape is up. It waits while the shape is being turned or the tab is hidden, then gives it the full time again.
 - **Colours:** each shape gets a new palette, two in three of them psychedelic and the rest chosen for having many different colours (`paletteVariety`), and *Shift colours* runs at its maximum. Closing the card keeps the palette and puts the shift back. Shift is left alone when the system asks for reduced motion.
 - **On a phone** the card lies across the foot of the picture, so the shape is raised into the space above it (`setViewShift`).
+- **The card names the palette in use**, and *Controls* opens the panel to change the shape, its colours and the view. *Discover shapes* then carries on from there.
 - **Favourites:** the heart marks a shape, and *Favourites* shows only those, in random order. They are kept in the browser (`src/favourites.js`).
 
 ## Built-in palettes and the pulse
