@@ -549,6 +549,14 @@
     #discover-palette { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
     #discover-palette i { flex: 1; height: 14px; border-radius: 4px; }
     #discover #discover-recolor { flex: 1; align-self: stretch; display: flex; align-items: center; padding: 6px 8px; }
+    #discover-transform { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+    #discover-transform[hidden] { display: none; }
+    #discover-transform input { flex: 1; min-width: 0; margin: 0; height: 24px; accent-color: var(--accent); touch-action: none; }
+    #discover-transform output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+    #discover-wiki { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: 3px; border-radius: 4px; background: #fff; color: #000; font: 700 12px/1 'Linux Libertine', 'Hoefler Text', Georgia, 'Times New Roman', serif; text-decoration: none; vertical-align: -3px; position: relative; }
+    /* A target the size of a fingertip. */
+    #discover-wiki::after { content: ''; position: absolute; inset: -11px; }
+    #discover-wiki:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
     #discover #discover-controls { padding: 6px 10px; font-size: 12px; }
     #discover footer + footer { margin-top: 8px; }
     #discover footer + footer button { flex: 1; padding: 6px 4px; font-size: 12px; color: var(--muted); }
@@ -1024,6 +1032,7 @@
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><button id="discover-recolor" aria-label="Change the colours" title="Change the colours"><i></i></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
+    <label id="discover-transform"><span></span><input type="range"><output></output></label>
     <footer>
       <button id="discover-previous" title="Left arrow key">← Previous</button>
       <span id="discover-count"></span>
@@ -1068,12 +1077,13 @@
     import { PALETTE_GROUPS, previewColors, paletteVariety, DEFAULT_PALETTE } from './src/palettes.js';
     import { installRendererDiagnostics, formatDiagnosticsPanel } from './src/diagnostics.js';
     import { TOUR_STEPS, STEP_MS, tourStateAt, bootPhaseAt } from './src/tour.js';
-    import { paramsFor, effectiveRange } from './src/shape-params.js';
+    import { paramsFor, effectiveRange, mainParam } from './src/shape-params.js';
     import { HUD_NAMES } from './src/shapes.js';
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
     import { createDeck, createFavouringDeck } from './src/deck.js';
     import { recordClip } from './src/clip.js';
+    import { article } from './src/wiki.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
 
@@ -2050,6 +2060,10 @@
         const everything = catalog.families.flatMap((f) => f.types.flatMap((t) => t.shapes.map((s) => s.value)));
         const favourites = createFavourites(everything);
         const PLAY_MS = 15000;
+        // Unless a shape has been chosen, Discover opens on one at random.
+        let first = asked.shape ? null : everything[Math.floor(Math.random() * everything.length)];
+        selShape.addEventListener('change', () => { first = null; });
+        if (first) handle.whenReady().then(() => { if (first) handle.prepareFractal(first); }, () => {});
         // Decks are kept when the card closes, so reopening carries on. While only
         // favourites are being shown, allShapes holds the place in the full deck.
         let deck = null, allShapes = null, only = false;
@@ -2130,7 +2144,12 @@
           const [title, text] = NOTES[deck.current];
           part('kind').textContent = `${catalog.families[family].name} · ${catalog.families[family].types[type].label}`;
           part('title').textContent = title;
-          part('text').textContent = text;
+          const more = article(deck.current), wiki = Object.assign(document.createElement('a'), {
+            id: 'discover-wiki', href: more.url, target: '_blank', rel: 'noopener', textContent: 'W', title: `${more.title} on Wikipedia`, ariaLabel: `${more.title} on Wikipedia`,
+          });
+          // Kept on the same line as the last word.
+          part('text').replaceChildren(`${text}\u00a0`, wiki);
+          showTransform();
           part('count').textContent = `${deck.position} of ${deck.size}`;
           part('previous').disabled = !deck.hasPrevious;
           showPalette();
@@ -2144,6 +2163,23 @@
             handle.prepareFractal(deck.upcoming);
           }, () => {});
         };
+        // ---- One slider for the shape's own mathematics, where it has any.
+        const transform = part('transform'), [transformName, transformSlider, transformValue] = transform.children;
+        const showTransform = () => {
+          const p = mainParam(deck.current);
+          transform.hidden = !p;
+          if (!p) return;
+          const live = handle.info.shapeParams, range = effectiveRange(deck.current, p.key, live) || p;
+          Object.assign(transformSlider, { min: range.min, max: range.max, step: p.step, title: 'Double-click to put it back', ariaLabel: p.label });
+          transformSlider.value = live[p.key] ?? p.default;
+          transformName.textContent = p.label;
+          transformValue.textContent = p.integer ? transformSlider.value : Number(transformSlider.value).toFixed(2);
+        };
+        const setTransform = (value) => { handle.setShapeParam(mainParam(deck.current).key, value); showTransform(); syncShapeParams(); };
+        transformSlider.addEventListener('input', () => setTransform(Number(transformSlider.value)));
+        transformSlider.addEventListener('dblclick', () => setTransform(mainParam(deck.current).default));
+        transformSlider.addEventListener('pointerdown', () => { held = true; });
+
         const showPalette = () => {
           const colors = selPalette.value ? null : loaded;
           part('recolor').firstElementChild.style.background = colors ? `linear-gradient(90deg, ${colors.map(PaletteIO.toHex).join(', ')})`
@@ -2206,6 +2242,7 @@
           // Full shift and a steady pulse, unless a pulse is already set.
           setMotion([shift.max, Number(pulse.value) || 3]);
           // Carry on with the same decks unless something else was picked meanwhile.
+          if (first) goToShape(first);
           if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
           const others = otherPalettes();
           if (palettes?.current !== selPalette.value || palettes.size !== psychedelic.length + others.length) {
@@ -2239,12 +2276,14 @@
         part('next').addEventListener('click', () => step('next'));
         part('previous').addEventListener('click', () => step('previous'));
         addEventListener('keydown', (e) => {
+          if (e.target === transformSlider && e.key !== 'Escape') return;
           if (card.hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
           const act = { ArrowRight: () => step('next'), ArrowLeft: () => step('previous'), Escape: () => setOpen(false) }[e.key];
           if (act) { e.preventDefault(); act(); }
         });
       }
 
+      let syncShapeParams = () => {};
       // ---- Shape maths -----------------------------------------------------
       // Sliders are generated from src/shape-params.js, never written by hand,
       // so a shape shows exactly the controls its registry entry declares and a
@@ -2321,7 +2360,8 @@
         // Rebuild whenever the shape changes, since the controls belong to the
         // shape rather than to the panel.
         const selShape = document.getElementById('sel-fractal');
-        selShape.addEventListener('change', () => buildShapeParams(selShape.value));
+        syncShapeParams = () => buildShapeParams(selShape.value);
+        selShape.addEventListener('change', syncShapeParams);
         // Twice, since one slider can hold another back.
         for (const [key, value] of [0, 1].flatMap(() => Object.entries(asked.params ?? {}))) handle.setShapeParam(key, value);
         buildShapeParams(selShape.value);
