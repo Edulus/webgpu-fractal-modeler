@@ -182,7 +182,6 @@ ok(/fn fs_bloom_prefilter/.test(COMPOSITE_WGSL) && /fn fs_bloom_down/.test(COMPO
 ok(!/fs_bloom_h|fs_bloom_v/.test(COMPOSITE_WGSL + bg), 'the old two-pass blur is gone from shader and renderer');
 ok(/sceneMax \* 2\.5/.test(COMPOSITE_WGSL), 'transparent coverage uses the brightest channel');
 ok(/const GLOW_TINT : f32 = 0\.18;/.test(COMPOSITE_WGSL), 'glow veil strength is a named constant');
-ok(!COMPOSITE_WGSL.includes('@binding(5)'), 'composite still gains no binding (see moving-aa.test.js)');
 ok(/if \(sharpen > 0\.001\)/.test(COMPOSITE_WGSL), 'sharpening is gated off for accumulated frames');
 ok(/d\[U\.edgeAAGain\] = settled \|\| reprojecting \? 0 : state\.edgeAA;/.test(bg),
    'the moving-edge filter stands down once a frame has temporal history');

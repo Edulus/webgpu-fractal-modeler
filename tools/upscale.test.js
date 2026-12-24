@@ -41,7 +41,6 @@ ok(/fn resolveScene\(uv : vec2<f32>\) -> vec4<f32> \{\s*return resolveMaterial\(
    'every other caller (edge taps, sharpen, bloom) stays on the cheap bilinear path');
 const prefilter = COMPOSITE_WGSL.slice(COMPOSITE_WGSL.indexOf('fn prefilterAt'), COMPOSITE_WGSL.indexOf('fn fs_bloom_prefilter'));
 ok(prefilter.includes('resolveScene(uv)') && !prefilter.includes('Upscaled'), 'bloom does not pay for the bicubic taps');
-ok(!COMPOSITE_WGSL.includes('@binding(5)'), 'no new binding in the composite pass');
 
 console.log('\nDither');
 ok(/hash21\(in\.pos\.xy \+ fract\(u\.time\) \* 61\.0\)/.test(COMPOSITE_WGSL), 'dither is seeded per canvas pixel');

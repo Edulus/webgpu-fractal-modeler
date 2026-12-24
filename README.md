@@ -71,7 +71,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── uniforms.js               the uniform block: WGSL struct and JS slots from one list
 │   ├── camera.js                 camera rate maths (pure, no WebGPU)
 │   ├── palette-io.js             palette import and persistence (pure)
-│   ├── palettes.js               Inigo Quilez cosine-palette presets
+│   ├── palettes.js               built-in palettes: cosine presets and chosen colours (pure)
 │   ├── quality.js                adaptive-quality governor (pure, no WebGPU)
 │   ├── tour.js                   boot-tour steps and timing (pure, no DOM)
 │   ├── shape-params.js           per-shape parameter registry + constraints (pure)
@@ -290,7 +290,7 @@ Recommended canvas CSS:
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `fractal` | string | `'mandelbulb'` | `'mandelbulb'`, `'mandelbox'`, `'menger'`, `'julia'`, `'apollonian'`, `'spherepack'`, `'encrusted'`, `'surfacepack'`, `'gyroid'`, `'kleinian'`, `'attractor'`, or `'lorenz'` |
-| `palette` | string | `'aurora'` | `'aurora'`, `'ember'`, `'oil-slick'`, `'mono-ice'`, or `'iridescence'` |
+| `palette` | string | `'aurora'` | any name in `src/palettes.js`, such as `'ember'` or `'neon-hyperspace'` |
 | `quality` | string | `'auto'` | `'low'`, `'medium'`, `'high'`, `'ultra'`, or adaptive `'auto'` / `'max'` |
 | `transparent` | boolean | `true` | Premultiplied transparency over the page or an opaque gradient presentation background |
 | `onUnsupported` | function | `() => {}` | Receives a reason string when WebGPU initialization fails or the device is lost |
@@ -301,8 +301,9 @@ Recommended canvas CSS:
 | --- | --- |
 | `setFractal(name)` | Switch the model at runtime without reinitializing WebGPU. |
 | `whenReady()` | Promise that resolves once the current shape's shaders are compiled. |
-| `setPalette(name)` | Switch the cosine palette at runtime. |
+| `setPalette(name)` | Switch the built-in palette at runtime. |
 | `setPaletteColors(colors)` | Use an imported palette: `[[r,g,b], …]` in 0..1. `null` returns to the preset. |
+| `setPulse(rate)` | Send a wave of colour across the shape, `rate` times a second (at most 1); `0` stops it. |
 | `setColorCycle(rate)` | Palette-coordinate shift rate per second; `0` stops it. Re-indexes the selected palette without resetting accumulation. |
 | `setImageAdjust({exposure, contrast, saturation, hue})` | Post-chain image controls, any subset. `hue` is in turns. Does not reset accumulation. |
 | `setQuality(mode)` | `low`, `medium`, `high`, `ultra`, `auto` or `max`. See [Adaptive quality](#adaptive-quality). |
@@ -377,6 +378,12 @@ Changing any parameter clears the progressive average, or the converged frame wo
 ### The extremes are a permanent fixture
 
 `tools/param-extremes.html` renders every parameterised shape at the minimum, default and maximum of each parameter and checks a frame actually came out, reporting pixel coverage per value. It exists for the one failure the Node sweeps cannot see: a value inside its measured range that renders as nothing anyway, because the estimator stopped converging on real hardware rather than in a port of it. A pass means non-empty and error-free, not *correct* — correctness of the range is what the sweeps and `tools/shape-params.test.js` establish; this guards the step between a measured range and a picture. Currently 30/30.
+
+## Built-in palettes and the pulse
+
+Eighteen palettes, in `src/palettes.js`: four endless cosine palettes, and fourteen of chosen colours (six psychedelic, two each of jewels and metals, nature, cosmic and art). Chosen palettes also set the backdrop, and run there and back so they have no seam. The panel shows each as a strip of its colours; **Surprise me** picks one at random.
+
+**Pulse** sends a wave of colour across the shape. It works on the finished image, from the distance stored along each ray, so a still view stays sharp while waves cross it. It is capped at one crossing a second.
 
 ## Loading palettes
 

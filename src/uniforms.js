@@ -56,6 +56,8 @@ const FIELDS = [
   ['paletteMode', 'f32'],          // 0 cosine preset, 1 imported stop ramp
   ['rampCount', 'f32'],
   ['colorPhase', 'f32'],           // palette-coordinate offset, in turns
+  ['pulsePhase', 'f32'],           // the colour wave's position, in turns
+  ['pulseStrength', 'f32'],        // 0 = no wave
 ];
 
 // `yaw` value meaning "use the ordinary world-up camera basis".
