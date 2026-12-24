@@ -607,12 +607,24 @@
     .transition[hidden] { display: none; }
     .transition.veil { background: #05060c; }
     .transition.ring, .transition.sky { mix-blend-mode: screen; }
+    #shop { margin: 8px 0 2px; }
+    #shop[hidden], #shop [hidden] { display: none; }
+    #btn-tip { flex: 1; padding: 8px 10px; border: 1px solid var(--panel-border); border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: var(--fg); font-size: 13px; text-align: center; text-decoration: none; white-space: nowrap; }
+    #btn-tip:hover { border-color: var(--accent); }
+    #posters h2 { margin: 4px 0 4px; font-size: 19px; }
+    #posters { box-sizing: border-box; width: min(880px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+    #posters > p { margin: 0 0 14px; color: var(--muted); }
+    #posters-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    #posters figure { margin: 0; display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+    #posters img { display: block; width: 100%; aspect-ratio: 3 / 4; border-radius: 6px; background: #05060c; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55); }
+    #posters figure a { padding: 7px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent); text-align: center; text-decoration: none; }
+    #posters figure a:not([href]) { border-color: var(--panel-border); color: var(--muted); }
     #change-by { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
     #change-by select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 9px; border: 1px solid var(--panel-border); background: #080a12; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
     #change-by select:hover { border-color: var(--accent); }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
-    #snapshot, #clip, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
-    #snapshot::backdrop, #clip::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
+    #snapshot, #clip, #share, #posters { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
+    #snapshot::backdrop, #clip::backdrop, #share::backdrop, #posters::backdrop { background: rgba(0, 0, 0, 0.72); }
     #snapshot img, #clip video, #clip img { display: block; max-width: 100%; max-height: calc(100dvh - 180px); margin: 0 auto; border-radius: 8px; }
     #share { width: 340px; box-sizing: border-box; }
     #share h2 { margin: 4px 0 8px; font-size: 17px; }
@@ -623,9 +635,9 @@
     #share-places i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 24px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
     #share-places svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     #snapshot p, #clip p { margin: 12px 0 10px; font-size: 14px; }
-    #snapshot .row, #clip .row, #share .row { display: flex; gap: 10px; margin: 0; }
-    #snapshot button, #clip button, #share .row button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
-    #snapshot button:hover, #clip button:hover, #share .row button:hover { border-color: var(--accent); }
+    #snapshot .row, #clip .row, #share .row, #posters .row { display: flex; gap: 10px; margin: 0; }
+    #snapshot button, #clip button, #share .row button, #posters .row button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
+    #snapshot button:hover, #clip button:hover, #share .row button:hover, #posters .row button:hover { border-color: var(--accent); }
     #snapshot #snapshot-save, #clip #clip-video { background: var(--accent); border-color: var(--accent); color: #0b0d16; font-weight: 600; }
     #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
     #discover #discover-heart.on { color: #ff6b8b; }
@@ -734,6 +746,7 @@
          them at all. Sections visible today open by default, so this reorganises
          the panel without hiding anything that was not already hidden. -->
     <button id="btn-discover" title="See the shapes one after another, in random order, with a word about each">Discover shapes</button>
+    <div class="row" id="shop" hidden><button id="btn-posters">Posters</button><a id="btn-tip" target="_blank" rel="noopener" title="Leave a tip">♥ Tip</a></div>
     <details id="sec-shape" open>
       <summary>Shape</summary>
       <!-- Shape menu. Organised by the branch of mathematics that defines each
@@ -1040,6 +1053,12 @@
     </div>
     <div class="row"><button id="share-close">Close</button></div>
   </dialog>
+  <dialog id="posters" aria-labelledby="posters-title">
+    <h2 id="posters-title">Posters</h2>
+    <p>Five favourites from the collection, drawn afresh at print size.</p>
+    <div id="posters-list"></div>
+    <div class="row"><button id="posters-close">Close</button></div>
+  </dialog>
   <div id="toast" role="status"></div>
   <section id="discover" aria-label="Discover shapes" hidden>
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
@@ -1101,6 +1120,7 @@
     import { createDeck, createFavouringDeck } from './src/deck.js';
     import { recordClip } from './src/clip.js';
     import { createTransitions, TRANSITIONS } from './src/transition.js';
+    import { shop } from './src/shop.js';
     import { listen } from './src/sound.js';
     import { article } from './src/wiki.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
@@ -2087,6 +2107,30 @@
         saving = false;
       };
 
+      // ---- Posters and tips (src/shop.js) -----------------------------------
+      {
+        const { tip, showTip, posters } = shop({ preview: new URLSearchParams(location.search).get('shop') === 'preview' });
+        const box = document.getElementById('posters'), buttons = document.getElementById('shop');
+        const [btnPosters, btnTip] = buttons.children;
+        const make = (tag, props, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
+        btnTip.hidden = !showTip;
+        btnPosters.hidden = !posters.length;
+        buttons.hidden = !showTip && !posters.length;
+        if (tip) btnTip.href = tip;
+        document.getElementById('posters-list').append(...posters.map(({ name, image, url }) => make('figure', {},
+          make('img', { src: image, alt: `Poster: ${name}`, loading: 'lazy' }), make('figcaption', { textContent: name }),
+          make('a', url ? { href: url, target: '_blank', rel: 'noopener', textContent: 'Order a print' } : { textContent: 'Coming soon' }))));
+        document.getElementById('posters-close').addEventListener('click', () => box.close());
+        btnPosters.addEventListener('click', async () => {
+          const { running } = handle.info;
+          if (running) handle.pause();
+          box.showModal();
+          box.scrollTop = 0;   // it opens at the Close button, which is at its foot
+          await closed(box);
+          if (running) handle.resume();
+        });
+      }
+
       const shareBox = document.getElementById('share');
       document.getElementById('share-close').addEventListener('click', () => shareBox.close());
       const shareLink = async () => {
@@ -2170,7 +2214,7 @@
         // Turning the shape does not hold up the clock. If time runs out in the middle of
         // a drag, the change waits for the release.
         let held = false, due = false;
-        const timeUp = () => { if (held) due = true; else step('next'); };
+        const timeUp = () => { if (document.querySelector('dialog[open]')) restartTimer(); else if (held) due = true; else step('next'); };
         canvas.addEventListener('pointerdown', () => { held = true; });
         for (const done of ['pointerup', 'pointercancel']) addEventListener(done, (e) => {
           held = e.pointerType === 'touch' && !e.isPrimary && held;

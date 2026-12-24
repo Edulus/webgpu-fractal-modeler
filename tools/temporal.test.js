@@ -170,8 +170,13 @@ ok(/fn hitEpsilon\(\)/.test(MATERIAL_WGSL) && /let hitEps = hitEpsilon\(\);/.tes
    'the surface march uses the pixel-footprint epsilon');
 ok(/return max\(fixedEps, pixelAngle \* u\.coneRadius\);/.test(MATERIAL_WGSL),
    'which is never finer than the fixed epsilon');
-ok(/d\[U\.coneRadius\] = accNow \? 0 : MOVING_CONE_RADIUS;/.test(bg),
+ok(/d\[U\.coneRadius\] = state\.fine \? -0\.2 : accNow \? 0 : MOVING_CONE_RADIUS;/.test(bg),
    'accumulating frames keep the fixed epsilon (cone radius 0)');
+ok(/if \(u\.coneRadius < 0\.0\) \{ return -u\.coneRadius \* fixedEps; \}/.test(MATERIAL_WGSL),
+   'a poster (negative cone radius) takes a fifth of it');
+ok(/\n    fine: false,/.test(bg) && (bg.match(/state\.fine = /g) || []).length === 2
+   && /state\.fine = !!size;/.test(bg) && /finally \{\n      state\.fine = false;/.test(bg),
+   'and only while a picture of a given size is being drawn');
 ok(/\{ format: DEPTH_FORMAT, writeMask: 0 \}/.test(gpu), 'attractor lines mask the depth attachment off');
 ok(/-u\.jitter\.x, u\.jitter\.y/.test(ATTRACTOR_WGSL), 'attractor lines take the same subpixel offset (y flipped for clip space)');
 

@@ -400,6 +400,8 @@ fn calcAO(p : vec3<f32>, n : vec3<f32>) -> f32 {
 fn hitEpsilon() -> f32 {
   let epsScale = mix(2.5, 1.0, clamp(u.qualityScale, 0.0, 1.0));
   let fixedEps = BASE_EPS * epsScale;
+  // A poster, whose pixels are far smaller, asks for a share of the epsilon instead.
+  if (u.coneRadius < 0.0) { return -u.coneRadius * fixedEps; }
   let pixelAngle = 2.0 * tan(u.fov * 0.5) / max(u.resolution.y, 1.0);
   return max(fixedEps, pixelAngle * u.coneRadius);
 }
