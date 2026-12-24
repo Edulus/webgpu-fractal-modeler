@@ -159,5 +159,31 @@ console.log('\npersistence');
   globalThis.localStorage = real;
 }
 
+console.log('\nbuilt-in palettes');
+{
+  const { PALETTES, RAMPS, PALETTE_GROUPS, getPalette, paletteKeys, previewColors, toLight } = await import('../src/palettes.js');
+  const listed = PALETTE_GROUPS.flatMap(([, members]) => Object.keys(members));
+  check('the menu offers every palette exactly once',
+        [...listed].sort().join() === paletteKeys().sort().join() && new Set(listed).size === listed.length);
+  check('every chosen colour is a colour, with a backdrop and at least two more',
+        Object.values(RAMPS).every((hexes) => hexes.length >= 3 && hexes.every((h) => parseHexColor(h))));
+  check('ramps run there and back, so neighbours stay neighbours, and fit the shader',
+        Object.keys(RAMPS).every((key) => {
+          const { ramp } = getPalette(key), n = ramp.length;
+          return n <= MAX_STOPS && ramp.every((c, i) => i === 0 || c.join() === ramp[n - i].join());
+        }));
+  check('backdrops are darker than every colour in their palette',
+        Object.values(RAMPS).every(([back, ...rest]) => {
+          const light = (h) => toLight(parseHexColor(h)).reduce((a, v, i) => a + v * [0.21, 0.72, 0.07][i], 0);
+          return rest.every((h) => light(h) > light(back));
+        }));
+  check('screen colours are turned into light', toLight([1, 0, 0.5]).map((v) => v.toFixed(3)).join() === '1.000,0.000,0.214');
+  check('cosine palettes carry no ramp', Object.keys(PALETTES).every((key) => getPalette(key).ramp === null));
+  check('an unknown name falls back rather than failing',
+        ['mono-ice', 'toString', undefined].every((k) => getPalette(k).cosine === PALETTES.aurora));
+  check('every preview is drawable',
+        paletteKeys().every((k) => previewColors(k).every((c) => /^#[0-9a-f]{6}$/.test(toHex(c)) && c.every((v) => v >= 0 && v <= 1))));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

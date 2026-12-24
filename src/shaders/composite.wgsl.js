@@ -26,7 +26,8 @@ export const COMPOSITE_WGSL = /* wgsl */ `
 ${UNIFORMS_WGSL}@group(0) @binding(1) var samp : sampler;
 @group(0) @binding(2) var srcTex : texture_2d<f32>;   // encoded material, or blur source
 @group(0) @binding(3) var auxTex : texture_2d<f32>;   // encoded auxiliary material
-@group(0) @binding(4) var bloomTex : texture_2d<f32>; // composite only
+@group(0) @binding(4) var depthTex : texture_2d<f32>; // distance along each ray
+@group(0) @binding(5) var bloomTex : texture_2d<f32>; // composite only
 
 const PI : f32 = 3.14159265359;
 const TAU : f32 = 6.28318530718;
@@ -72,6 +73,23 @@ fn attractorPalette(t : f32) -> vec3<f32> {
   col = max(vec3<f32>(0.0), mix(vec3<f32>(l), col, 2.6));
   col = col / max(luma(col), 0.08) * 0.55;
   return col;
+}
+
+// The pulse: a front of colour that spreads from a point beside the shape and fades
+// behind itself. Returns how far to shift the palette, and how much to brighten.
+// The source sits off-centre so that the wave crosses a shape rather than reaching all
+// of a round one at once. One crossing spans more than any shape, so there is only
+// ever one wave on it.
+fn pulseAt(uv : vec2<f32>) -> vec2<f32> {
+  if (u.pulseStrength <= 0.0) { return vec2<f32>(0.0); }
+  const SOURCE = vec3<f32>(-0.9, -1.3, 0.7);
+  const SPAN : f32 = 4.5;
+  let dims = vec2<f32>(textureDimensions(depthTex, 0));
+  let texel = vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - 1.0));
+  let p = u.camPos + cameraRay(uv) * textureLoad(depthTex, texel, 0).x;
+  let behind = fract(u.pulsePhase - distance(p, SOURCE) / SPAN);
+  let wave = smoothstep(0.0, 0.06, behind) * exp(-5.0 * behind) * u.pulseStrength;
+  return vec2<f32>(0.55, 1.4) * wave;
 }
 
 // How much of the march glow is laid directly over the surface as light.
@@ -137,7 +155,9 @@ fn resolveMaterial(m : vec4<f32>, a : vec4<f32>, uv : vec2<f32>) -> vec4<f32> {
   // Reduced-motion policy is enforced on the CPU. If the user explicitly
   // moves the colour-speed slider, u.colorPhase is allowed to advance even
   // under reduced motion, so the shader must consume that phase unchanged.
-  let phase = u.colorPhase;
+  let pulse = pulseAt(uv);
+  let phase = u.colorPhase + pulse.x;
+  let lift = 1.0 + pulse.y;
   let bg = backgroundColor(uv);
   let missBg = select(0.0, a.w, u.bgMode >= 0.5);
   var color = bg * (a.x + missBg);
@@ -151,7 +171,7 @@ fn resolveMaterial(m : vec4<f32>, a : vec4<f32>, uv : vec2<f32>) -> vec4<f32> {
       if (u.paletteMode > 0.5 && a.z > 1e-7) {
         t = atan2(a.y, a.x) / TAU;
       }
-      color = color + attractorPalette(t + phase) * m.y;
+      color = color + attractorPalette(t + phase) * m.y * lift;
     }
     // Attractors did not have the raymarcher's pre-bloom glow tint; their alpha
     // is emission only, so preserve that behavior here.
@@ -159,12 +179,12 @@ fn resolveMaterial(m : vec4<f32>, a : vec4<f32>, uv : vec2<f32>) -> vec4<f32> {
   }
 
   if (m.y > 1e-7) {
-    color = color + palette(m.x / m.y + phase) * m.y;
+    color = color + palette(m.x / m.y + phase) * m.y * lift;
   }
   color = color + vec3<f32>(m.z); // neutral specular
 
   if (a.z > 1e-7) {
-    color = color + palette(a.y / a.z + phase) * a.z;
+    color = color + palette(a.y / a.z + phase) * a.z * lift;
   }
 
   // The old raymarch tinted near-miss glow with palette(0.5). Shift that lookup

@@ -77,8 +77,8 @@ export class GpuResources {
         ],
       }),
       bloom: image(1),        // one bloom level
-      prefilter: image(2),    // material, aux
-      composite: image(3),    // material, aux, bloom
+      prefilter: image(3),    // material, aux, depth
+      composite: image(4),    // material, aux, depth, bloom
       temporal: image(5),     // material, aux, depth, history material, history aux
     };
   }
@@ -356,8 +356,8 @@ export class GpuResources {
     // The post chain reads from wherever this frame's material ended up: the
     // scene pair itself, or the history pair the temporal resolve wrote.
     for (const source of [scene, ...history]) {
-      source.prefilterGroup = this.#group(layouts.prefilter, source.material.view, source.aux.view);
-      source.compositeGroup = this.#group(layouts.composite, source.material.view, source.aux.view, bloom[0].view);
+      source.prefilterGroup = this.#group(layouts.prefilter, source.material.view, source.aux.view, depth.view);
+      source.compositeGroup = this.#group(layouts.composite, source.material.view, source.aux.view, depth.view, bloom[0].view);
     }
     for (const pair of history) {
       // Reads this pair, and is used while writing the other.

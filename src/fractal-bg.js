@@ -4,7 +4,7 @@
 //
 // Public handle API:
 //   handle.setFractal('mandelbulb' | 'mandelbox' | 'menger' | 'julia')
-//   handle.setPalette('aurora' | 'ember' | 'oil-slick' | 'mono-ice')
+//   handle.setPalette('aurora' | 'ember' | 'neon-hyperspace' | ...), see palettes.js
 //   handle.setQuality('low' | 'medium' | 'high' | 'ultra' | 'auto' | 'max')
 //   handle.setExplorer(bool)   orbit a model
 //   handle.setFly(bool)        free flight, able to travel inside a model
@@ -27,7 +27,7 @@ import {
   temporalJitter, temporalAllowed, planTemporalFrame, STILL_CAP,
 } from './temporal.js';
 import { startProbeReadback } from './probe.js';
-import { getPalette } from './palettes.js';
+import { getPalette, toLight } from './palettes.js';
 import { packParams, drivenParam, clampParams, defaultsFor, paramsFor } from './shape-params.js';
 import { clampStops, averageColor } from './palette-io.js';
 import {
@@ -136,10 +136,10 @@ export async function initFractalBackground(canvas, options = {}) {
     shapeParamValues: defaultsFor(opts.fractal ?? 'mandelbulb'),
     shapeParamsPacked: packParams(opts.fractal ?? 'mandelbulb',
                                   defaultsFor(opts.fractal ?? 'mandelbulb')),
-    palette: getPalette(opts.palette),
+    palette: getPalette(opts.palette).cosine,
     // An imported palette, kept as its own stops rather than fitted to cosine
     // coefficients. Null means the cosine preset above is in use.
-    paletteRamp: null,
+    paletteRamp: getPalette(opts.palette).ramp,
     transparent: !!opts.transparent,
     qualityMode: opts.quality, // 'low'|'medium'|'high'|'auto'
     qualityScale: 1.0,
@@ -233,6 +233,10 @@ export async function initFractalBackground(canvas, options = {}) {
     // without disabling a later deliberate request from the user.
     colorCycleExplicit: false,
     colorPhase: 0,
+    // The colour wave: crossings per second, and how far along it is. Off until asked
+    // for, so asking for it is always deliberate.
+    pulse: 0,
+    pulsePhase: 0,
     // Neutral by default, so the shipped image is unchanged.
     image: { exposure: 1, contrast: 1, saturation: 1, hue: 0 },
     accumOn: true,
@@ -504,6 +508,8 @@ export async function initFractalBackground(canvas, options = {}) {
     // The phase is integrated separately from animTime, which is what lets
     // colour keep moving while geometry is frozen for accumulation.
     d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit) ? state.colorPhase : 0;
+    d[U.pulsePhase] = state.pulsePhase;
+    d[U.pulseStrength] = state.pulse > 0 ? 1 : 0;
     d.set([image.exposure, image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
@@ -880,6 +886,7 @@ export async function initFractalBackground(canvas, options = {}) {
     if (colorCycleMotionAllowed(rm, state.colorCycleExplicit)) {
       state.colorPhase += (dt / 1000) * state.colorCycle;
     }
+    state.pulsePhase = (state.pulsePhase + (dt / 1000) * state.pulse) % 1;
     // Geometry/parallax remain governed by reduced-motion exactly as before.
     if (!rm && !acc) {
       state.animTime += dt / 1000;
@@ -913,13 +920,26 @@ export async function initFractalBackground(canvas, options = {}) {
     // loop alive for interactive navigation, or when the user explicitly asks
     // the colour-speed slider for a non-zero animation rate.
     if (!colorCycleNeedsLoop(
-      reducedMotion(), state.controls, state.colorCycleExplicit, state.colorCycle)) {
+      reducedMotion(), state.controls, state.colorCycleExplicit || state.pulse > 0,
+      Math.max(state.colorCycle, state.pulse))) {
       renderFrame(performance.now());
       return;
     }
     state.running = true;
     state.lastFrameTime = 0;
     state.rafId = requestAnimationFrame(loop);
+  }
+
+  // A reduced-motion landing page may be sitting on its one static frame. Re-evaluate
+  // the loop: positive rates animate, zero goes back to sleeping after presenting the
+  // current phase once.
+  function colorMotionChanged() {
+    if (reducedMotion() && !state.controls) {
+      stop();
+      updateRunning();
+    } else if (!state.running) {
+      renderFrame(performance.now());
+    }
   }
 
   function stop() {
@@ -1653,19 +1673,21 @@ export async function initFractalBackground(canvas, options = {}) {
       // colour cycle only; geometry motion remains suppressed.
       state.colorCycleExplicit = true;
       state.colorCycle = Math.max(0, Number(rate) || 0);
-      // A reduced-motion landing page may be sitting on its one static frame.
-      // Re-evaluate the loop immediately: positive rates animate, zero goes
-      // back to sleeping after presenting the current phase once.
-      if (reducedMotion() && !state.controls) {
-        stop();
-        updateRunning();
-      } else if (!state.running) {
-        renderFrame(performance.now());
-      }
+      colorMotionChanged();
+    },
+    /**
+     * A wave of colour that crosses the shape, `rate` times a second; 0 stops it. Like
+     * the cycle it only re-colours, so a still view stays sharp. Capped at one a
+     * second, well below the rate at which flashing can cause harm.
+     */
+    setPulse(rate) {
+      state.pulse = Math.min(1, Math.max(0, Number(rate) || 0));
+      colorMotionChanged();
     },
     setPalette(name) {
-      state.palette = getPalette(name);
-      state.paletteRamp = null;
+      const { cosine, ramp } = getPalette(name);
+      state.palette = cosine;
+      state.paletteRamp = ramp;
       // Material accumulation is palette-independent: recolour the converged
       // frame immediately rather than throwing away 96 geometry samples.
       if (!state.running) renderFrame(performance.now());
@@ -1750,7 +1772,7 @@ export async function initFractalBackground(canvas, options = {}) {
       } else {
         const stops = clampStops(colors);
         if (stops.length < 2) return false;
-        state.paletteRamp = stops;
+        state.paletteRamp = stops.map(toLight);
         // Keep the background tint in step with the imported colours.
         const mean = averageColor(stops);
         state.palette = { ...state.palette, a: mean };
@@ -1841,6 +1863,7 @@ export async function initFractalBackground(canvas, options = {}) {
         taa: state.taaOn,
         taaActive: !!state.temporalPlan && state.temporalPlan.mode === 'temporal',
         colorCycle: state.colorCycle,
+        pulse: state.pulse,
         colorCycleActive: state.colorCycle > 0
           && colorCycleMotionAllowed(reducedMotion(), state.colorCycleExplicit),
         image: { ...state.image },

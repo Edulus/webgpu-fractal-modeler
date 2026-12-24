@@ -73,7 +73,7 @@ console.log('\nshader colour-cycle phase');
 {
   const shaderSource = readFileSync(new URL('../src/shaders/composite.wgsl.js', import.meta.url), 'utf8');
   check('composite consumes the CPU-approved colour phase directly',
-        shaderSource.includes('let phase = u.colorPhase;'));
+        shaderSource.includes('let phase = u.colorPhase + pulse.x;'));
   check('composite no longer suppresses colour phase under reduced motion',
         !shaderSource.includes('select(u.colorPhase, 0.0, u.reducedMotion'));
 }

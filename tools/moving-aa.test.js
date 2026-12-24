@@ -47,8 +47,17 @@ ok(shader.includes('(1.0 - u.qualityScale) * 2.0'),
   'edge smoothing fades out as internal resolution reaches native resolution');
 ok(shader.includes('centerCoverage <= 0.01 || centerCoverage >= 0.99'),
   'interior and background pixels skip the neighbor-tap work');
-ok(!shader.includes('@binding(5)'),
-  'moving-edge fix adds no new texture binding or read/write attachment hazard');
+// The post chain may read these and nothing else. The ray distance is the only one that
+// is not a colour; it is written by the scene pass alone, so no pass that reads it can
+// have it attached.
+const bound = [...shader.matchAll(/@binding\(\d\) var(?:<\w+>)? (\w+)/g)].map((m) => m[1]).filter((n) => n !== 'u');
+ok(bound.join() === 'samp,srcTex,auxTex,depthTex,bloomTex',
+  `the post chain reads only the textures it should (${bound.join(', ')})`);
+const renderer = fs.readFileSync(path.join(__dirname, '..', 'src', 'fractal-bg.js'), 'utf8');
+ok([...renderer.matchAll(/(?:pass|fullscreen)\(\[([^;]*?)\],/g)].filter((m) => /\bdepth\b/.test(m[1])).length === 1,
+  'the ray distance is written by one pass only, so reading it later is no attachment hazard');
+ok(shader.split('textureLoad(depthTex').length === 2 && shader.indexOf('if (u.pulseStrength <= 0.0)') < shader.indexOf('textureLoad(depthTex'),
+  'only the pulse reads the distance, and only while there is one');
 ok(!shader.includes('fs_fxaa'),
   'failed extra-pass FXAA path has not been reintroduced');
 
