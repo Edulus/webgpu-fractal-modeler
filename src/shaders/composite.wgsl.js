@@ -75,21 +75,22 @@ fn attractorPalette(t : f32) -> vec3<f32> {
   return col;
 }
 
-// The pulse: a front of colour that spreads from a point beside the shape and fades
-// behind itself. Returns how far to shift the palette, and how much to brighten.
+// The pulse: a front of light and colour that spreads from a point beside the shape and
+// fades behind itself. Returns how far to shift the palette, and how much to brighten.
 // The source sits off-centre so that the wave crosses a shape rather than reaching all
-// of a round one at once. One crossing spans more than any shape, so there is only
-// ever one wave on it.
+// of a round one at once. Fronts are about a shape apart, so one is nearly always in
+// view. Between them the shape is dimmed a little: with the colours already moving, it
+// is the contrast in brightness that the eye follows.
 fn pulseAt(uv : vec2<f32>) -> vec2<f32> {
   if (u.pulseStrength <= 0.0) { return vec2<f32>(0.0); }
   const SOURCE = vec3<f32>(-0.9, -1.3, 0.7);
-  const SPAN : f32 = 4.5;
+  const SPAN : f32 = 2.8;
   let dims = vec2<f32>(textureDimensions(depthTex, 0));
   let texel = vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - 1.0));
   let p = u.camPos + cameraRay(uv) * textureLoad(depthTex, texel, 0).x;
   let behind = fract(u.pulsePhase - distance(p, SOURCE) / SPAN);
-  let wave = smoothstep(0.0, 0.06, behind) * exp(-5.0 * behind) * u.pulseStrength;
-  return vec2<f32>(0.55, 1.4) * wave;
+  let wave = smoothstep(0.0, 0.06, behind) * exp(-7.5 * behind);
+  return vec2<f32>(0.4 * wave, 3.5 * wave - 0.4) * u.pulseStrength;
 }
 
 // How much of the march glow is laid directly over the surface as light.
