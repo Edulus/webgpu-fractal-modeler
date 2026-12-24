@@ -784,6 +784,15 @@ export function packParams(shape, values) {
 
 // The parameter a shape's renderer must advance with time, if it has one:
 // { rate, slot }, the rate parameter's key and the uniform slot it drives.
+// The one slider the Discover card shows: the one that changes the shape most. The first
+// in the list unless named here; 4D shapes already turn through theirs by themselves.
+const MAIN = {
+  gyroid: 'wallThickness', lidinoid: 'wallThickness', fischerkoch: 'wallThickness', chmutov: 'level', enneper: 'reach',
+  torusknot: 'around', cell5: 'tilt4d', cell8: 'tilt4d', cell16: 'tilt4d', cell24: 'tilt4d', cell120: 'tilt4d', cell600: 'tilt4d',
+  hopf: 'fibres', clifford: 'squares', calabiyau: 'degree',
+};
+export const mainParam = (name) => paramsFor(name).find((p) => !MAIN[name] || p.key === MAIN[name]);
+
 export function drivenParam(name) {
   const list = paramsFor(name);
   const rate = list.find((p) => p.rateOf);
