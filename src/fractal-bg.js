@@ -169,6 +169,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // input parallax
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
+    turnAsked: false,     // turning was asked for by the viewer, so reduced motion does not stop it
     turnRate: 0,          // the orbit view keeps turning at least this fast, radians/s
     autoOrbit: true,      // whether the ambient view's camera drifts
     paramPhase: 0,        // what a rate parameter has added to the one it drives
@@ -1543,7 +1544,7 @@ export async function initFractalBackground(canvas, options = {}) {
   // Set a view with no motion of its own turning, if it has been asked to.
   function keepTurning() {
     const o = state.orbit;
-    if (state.turnRate <= 0 || reducedMotion() || o.dyaw !== 0 || o.dpitch !== 0) return;
+    if (state.turnRate <= 0 || (reducedMotion() && !state.turnAsked) || o.dyaw !== 0 || o.dpitch !== 0) return;
     // Tumbling a little: a shape that is round about the upright axis would not be seen
     // to turn on it.
     o.dyaw = 0.9; o.dpitch = 0.44;
@@ -1757,9 +1758,11 @@ export async function initFractalBackground(canvas, options = {}) {
     setAutoOrbit(on) { state.autoOrbit = !!on; nudgeRender(); },
     // Keep the orbit view turning, at this many radians a second or more, without
     // waiting for it to be thrown. A drag still sets the direction, and freezeView()
-    // still stops it, until this is called again. Nothing turns by itself under
-    // reduced motion.
-    setTurn(rate) {
+    // still stops it, until this is called again. Under reduced motion nothing turns
+    // by itself: only when the viewer has asked for it, as with the colour speed.
+    setTurn(rate, asked = false) {
+      if (reducedMotion() && state.turnAsked && !asked) freezeView();
+      state.turnAsked = !!asked;
       state.turnRate = Math.max(0, Number(rate) || 0);
       keepTurning();
       nudgeRender();

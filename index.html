@@ -542,6 +542,7 @@
     #discover header span { flex: 1; }
     #discover-palette { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
     #discover-palette i { flex: none; width: 34px; height: 12px; border-radius: 3px; }
+    #discover #discover-recolor { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; text-align: left; white-space: normal; }
     #discover-palette span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
     #discover #discover-controls { padding: 6px 10px; font-size: 12px; }
     #discover footer + footer { margin-top: 8px; }
@@ -945,7 +946,7 @@
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
     <header><span id="discover-kind"></span><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
-    <div id="discover-palette"><i></i><span></span>
+    <div id="discover-palette"><button id="discover-recolor" title="Change to another palette"><i></i><span></span></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
     <footer>
       <button id="discover-previous" title="Left arrow key">← Previous</button>
@@ -1877,12 +1878,7 @@
           part('text').textContent = text;
           part('count').textContent = `${deck.position} of ${deck.size}`;
           part('previous').disabled = !deck.hasPrevious;
-          const colors = selPalette.value ? null : loaded;
-          const name = selPalette.selectedOptions[0]?.textContent ?? 'Loaded palette';
-          const [strip, label] = part('palette').children;
-          strip.style.background = colors ? `linear-gradient(90deg, ${colors.map(PaletteIO.toHex).join(', ')})`
-            : palList.querySelector(':checked')?.nextElementSibling.style.background ?? '';
-          label.textContent = label.title = `Palette: ${name}`;
+          showPalette();
           showHearts();
           restartTimer();
           // Get the next one ready once this one is up, not while it is starting.
@@ -1892,6 +1888,14 @@
             makeRoom();
             handle.prepareFractal(deck.upcoming);
           }, () => {});
+        };
+        const showPalette = () => {
+          const colors = selPalette.value ? null : loaded;
+          const name = selPalette.selectedOptions[0]?.textContent ?? 'Loaded palette';
+          const [strip, label] = part('recolor').children;
+          strip.style.background = colors ? `linear-gradient(90deg, ${colors.map(PaletteIO.toHex).join(', ')})`
+            : palList.querySelector(':checked')?.nextElementSibling.style.background ?? '';
+          label.textContent = `Palette: ${name}`;
         };
         const showHearts = () => {
           const loved = favourites.has(deck.current), count = favourites.all.length;
@@ -1915,7 +1919,7 @@
           else deck[way]();
           stepPalette(way);
           goToShape(deck.current);
-          handle.setTurn(DISCOVER_TURN);
+          handle.setTurn(DISCOVER_TURN, true);
           describe();
         };
         const showOnly = (on) => {
@@ -1943,11 +1947,12 @@
             return;
           }
           if (handle.info.fly) btnFly.click();
-          // Someone who asked their system for less motion keeps their own setting.
-          handle.setTurn(DISCOVER_TURN);
-          before = handle.info.reducedMotion ? null : [shift.value, pulse.value];
+          // Opening Discover asks for the show, even where the system prefers less motion:
+          // some phones say so only to save the battery.
+          handle.setTurn(DISCOVER_TURN, true);
+          before = [shift.value, pulse.value];
           // Full shift and a steady pulse, unless a pulse is already set.
-          if (before) setMotion([shift.max, Number(pulse.value) || 3]);
+          setMotion([shift.max, Number(pulse.value) || 3]);
           // Carry on with the same decks unless something else was picked meanwhile.
           if (deck?.current !== selShape.value) { deck = createDeck(everything, selShape.value); only = false; }
           const others = otherPalettes();
@@ -1965,6 +1970,9 @@
         part('play').addEventListener('click', () => setPlaying(!playing));
         document.getElementById('btn-discover').addEventListener('click', () => { setOpen(true); setPlaying(true); });
         part('close').addEventListener('click', () => setOpen(false));
+        // Another palette on the same shape, without touching the clock. One loaded but not
+        // saved stays in the deck, so that Previous can bring it back.
+        part('recolor').addEventListener('click', () => { stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
           setOpen(false);
           if (panelBox.classList.contains('collapsed')) document.getElementById('panel-toggle').click();
