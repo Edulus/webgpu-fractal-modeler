@@ -149,6 +149,7 @@ export async function initFractalBackground(canvas, options = {}) {
     inFlight: 0,          // frames submitted and not yet finished
     finishedAt: 0,        // when the last one finished
     restUntil: 0,         // the GPU is left idle until then
+    sound: null,          // what music is doing to the picture: see setSound()
     travel: null,         // where a transition has the shape: see setTravel()
     viewShift: 0,         // how far the picture is raised, in clip space
     refit: false,         // relief changed: resize as the next frame is drawn
@@ -435,7 +436,8 @@ export async function initFractalBackground(canvas, options = {}) {
       const frame = orbitBasis(o.yaw + (away ? away.turn : 0), o.pitch);
       const dir = frame.dir;
       camUpX = frame.up[0]; camUpY = frame.up[1]; camUpZ = frame.up[2];
-      const dist = o.dist * (away ? away.far : 1);
+      const near = state.sound && !state.posing ? 1 - 0.14 * state.sound.swell : 1;
+      const dist = o.dist * near * (away ? away.far : 1);
       tgtX = o.target[0]; tgtY = o.target[1]; tgtZ = o.target[2];
       if (away) {
         // Step aside, so that the shape is seen off to the other side.
@@ -484,8 +486,9 @@ export async function initFractalBackground(canvas, options = {}) {
     const accNow = accumulating(nowMs);
     // Shape Explorer's yaw, wrapped to [-PI,PI]: it gives the shader a screen
     // basis that stays defined at the poles.
+    const turned = state.travel && !state.posing ? state.travel.turn : 0;
     const yaw = state.explorer && !state.fly
-      ? Math.atan2(Math.sin(state.orbit.yaw), Math.cos(state.orbit.yaw))
+      ? Math.atan2(Math.sin(state.orbit.yaw + turned), Math.cos(state.orbit.yaw + turned))
       : YAW_WORLD_UP;
 
     d[U.resolution] = targets.width;
@@ -528,8 +531,11 @@ export async function initFractalBackground(canvas, options = {}) {
     // colour keep moving while geometry is frozen for accumulation.
     d[U.colorPhase] = colorCycleMotionAllowed(rm, state.colorCycleExplicit) ? state.colorPhase : 0;
     d[U.pulsePhase] = state.pulsePhase;
-    d[U.pulseStrength] = state.pulse > 0 ? 1 : 0;
-    d.set([image.exposure, image.contrast, image.saturation, image.hue], U.imageAdjust);
+    // Music takes over from the pulse while there is any: one light at a time.
+    const sound = state.posing ? null : state.sound;
+    d[U.pulseStrength] = state.pulse > 0 ? 1 - (sound ? sound.presence : 0) : 0;
+    if (sound) d[U.colorPhase] += sound.shift;
+    d.set([image.exposure * (sound ? 1 + 0.7 * sound.light - 0.12 * sound.presence : 1), image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
     // Is this the same picture as the last frame -- same camera, instant,
@@ -906,6 +912,11 @@ export async function initFractalBackground(canvas, options = {}) {
       state.colorPhase += (dt / 1000) * state.colorCycle;
     }
     state.pulsePhase = (state.pulsePhase + (dt / 1000) * state.pulse) % 1;
+    if (state.sound && state.pointers.size === 0) {
+      const turn = (dt / 1000) * 0.5 * state.sound.spin * (state.orbit.dyaw < 0 ? -1 : 1);
+      state.orbit.yaw += turn;
+      state.orbit.tyaw += turn;
+    }
     // Geometry/parallax remain governed by reduced-motion exactly as before.
     if (!rm && !acc) {
       state.animTime += dt / 1000;
@@ -939,8 +950,8 @@ export async function initFractalBackground(canvas, options = {}) {
     // loop alive for interactive navigation, or when the user explicitly asks
     // the colour-speed slider for a non-zero animation rate.
     if (!colorCycleNeedsLoop(
-      reducedMotion(), state.controls, state.colorCycleExplicit || state.pulse > 0,
-      Math.max(state.colorCycle, state.pulse))) {
+      reducedMotion(), state.controls, state.colorCycleExplicit || state.pulse > 0 || !!state.sound,
+      Math.max(state.colorCycle, state.pulse, state.sound ? 1 : 0))) {
       renderFrame(performance.now());
       return;
     }
@@ -1131,7 +1142,7 @@ export async function initFractalBackground(canvas, options = {}) {
 
   function accumulating(nowMs) {
     if (state.posing) return true;
-    if (state.travel || state.fractalType === FRACTAL_IDS.cosmicweb) return false;
+    if (state.travel || state.sound?.presence > 0.02 || state.fractalType === FRACTAL_IDS.cosmicweb) return false;
     if (paramRate() !== 0 && !reducedMotion()) return false;
     if (!state.accumOn || !state.controls) return false;
     if (state.keys.size > 0) return false;
@@ -1864,6 +1875,15 @@ export async function initFractalBackground(canvas, options = {}) {
     setPulse(rate) {
       state.pulse = Math.min(1, Math.max(0, Number(rate) || 0));
       colorMotionChanged();
+    },
+    // What music is doing, as createEar() in sound.js puts it, or null when nobody is
+    // listening: { presence, light, swell, shift, spin }. Call it as often as it changes.
+    setSound(sound) {
+      const { sound: before } = state;
+      // The colours and the shape stay where the music left them.
+      if (before && !sound) state.colorPhase += before.shift;
+      state.sound = sound;
+      if (!before !== !sound) updateRunning();
     },
     setPalette(name) {
       const { cosine, ramp } = getPalette(name);
