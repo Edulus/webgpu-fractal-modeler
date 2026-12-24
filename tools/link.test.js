@@ -1,5 +1,5 @@
 // A shared link brings back the shape, colours and sliders, and nothing it should not.
-import { makeLink, readLink } from '../src/link.js';
+import { makeLink, readLink, shareText, shareTargets } from '../src/link.js';
 import { SHAPE_NAMES } from '../src/shapes.js';
 import { paramsFor, defaultsFor } from '../src/shape-params.js';
 
@@ -22,6 +22,11 @@ ok(Object.keys(readLink('?shape=__proto__&palette=%3Cscript%3E&colors=zz-11&p.po
 ok(Object.keys(readLink('')).length === 0, 'no link, nothing asked');
 const wild = readLink('?shape=mandelbulb&p.power=1e9&p.bogus=3').params, power = paramsFor('mandelbulb').find((p) => p.key === 'power');
 ok(!power || (wild.power <= power.max && !('bogus' in wild)), 'sliders stay within their range');
+
+const sent = 'https://example.org/app/?shape=boy&palette=nebula', said = shareText('Boy\u2019s surface', 99), places = shareTargets(said, sent);
+const carried = Object.values(places).map((p) => { const q = new URL(p).searchParams; return q.get('u') ?? q.get('url') ?? q.get('text') ?? q.get('body'); });
+ok(carried.length === 5 && carried.every((c) => c.endsWith(sent)), 'every place it can be shared to gets the whole link');
+ok(new URL(places.whatsapp).searchParams.get('text') === `${said} ${sent}`, 'with the message');
 
 if (failed) { console.error(`${failed} FAILED`); process.exit(1); }
 console.log('link: all checks passed');

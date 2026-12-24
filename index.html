@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Complex Geometry Explorer</title>
+  <meta name="description" content="Fly around 99 mesmerizing shapes, from fractals to strange attractors, live in your browser." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Complex Geometry Explorer" />
+  <meta property="og:description" content="Fly around 99 mesmerizing shapes, from fractals to strange attractors, live in your browser." />
+  <meta property="og:image" content="https://edulus.github.io/webgpu-fractal-modeler/preview.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
   <style>
     :root {
       --fg: #eef2ff;
@@ -575,13 +581,21 @@
     #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 13; width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; text-align: center; padding: 9px 16px; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); backdrop-filter: blur(10px); color: var(--fg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
     #toast.show { opacity: 1; }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
-    #snapshot { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
-    #snapshot::backdrop { background: rgba(0, 0, 0, 0.72); }
+    #snapshot, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
+    #snapshot::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
     #snapshot img { display: block; max-width: 100%; max-height: calc(100dvh - 180px); margin: 0 auto; border-radius: 8px; }
+    #share { width: 340px; box-sizing: border-box; }
+    #share h2 { margin: 4px 0 8px; font-size: 17px; }
+    #share p { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: var(--muted); font-size: 13px; line-height: 1.45; text-align: left; }
+    #share-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
+    #share-places > * { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--fg); font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; }
+    #share-places > *:hover, #share-places > *:focus-visible { border-color: var(--accent); }
+    #share-places i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 24px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+    #share-places svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     #snapshot p { margin: 12px 0 10px; font-size: 14px; }
-    #snapshot .row { display: flex; gap: 10px; margin: 0; }
-    #snapshot button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
-    #snapshot button:hover { border-color: var(--accent); }
+    #snapshot .row, #share .row { display: flex; gap: 10px; margin: 0; }
+    #snapshot button, #share .row button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
+    #snapshot button:hover, #share .row button:hover { border-color: var(--accent); }
     #snapshot #snapshot-save { background: var(--accent); border-color: var(--accent); color: #0b0d16; font-weight: 600; }
     #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
     #discover #discover-heart.on { color: #ff6b8b; }
@@ -974,6 +988,19 @@
     <p>Keep this one?</p>
     <div class="row"><button id="snapshot-discard">Discard</button><button id="snapshot-save" class="on" autofocus>Save</button></div>
   </dialog>
+  <dialog id="share" aria-labelledby="share-title">
+    <h2 id="share-title">Share this shape</h2>
+    <p id="share-text"></p>
+    <div id="share-places">
+      <a data-to="whatsapp" target="_blank" rel="noopener" style="--brand: #25d366"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-4A8 8 0 1 1 8.300 19z"/><path d="M9 8.500c0 3.500 3 6.500 6.500 6.500l1-1.800-2-1.200-1 .9c-1.100-.5-1.900-1.300-2.400-2.400l.9-1-1.200-2z"/></svg></i>WhatsApp</a>
+      <a data-to="facebook" target="_blank" rel="noopener" style="--brand: #1877f2"><i><b>f</b></i>Facebook</a>
+      <a data-to="x" target="_blank" rel="noopener" style="--brand: #000"><i><b>𝕏</b></i>X</a>
+      <a data-to="sms" target="_blank" rel="noopener" style="--brand: #34a5ff"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></i>Text message</a>
+      <a data-to="email" target="_blank" rel="noopener" style="--brand: #8a6cff"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 6.500l9 7 9-7"/></svg></i>Email</a>
+      <button id="share-copy" style="--brand: #3a4152"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></svg></i><span>Copy link</span></button>
+    </div>
+    <div class="row"><button id="share-close">Close</button></div>
+  </dialog>
   <div id="toast" role="status"></div>
   <section id="discover" aria-label="Discover shapes" hidden>
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
@@ -1030,7 +1057,7 @@
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
     import { createDeck, createFavouringDeck } from './src/deck.js';
-    import { makeLink, readLink } from './src/link.js';
+    import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
 
     const canvas = document.getElementById('bg');
@@ -1856,8 +1883,12 @@
       for (const [id, answer] of [['snapshot-save', 'save'], ['snapshot-discard', '']]) {
         document.getElementById(id).addEventListener('click', () => snapshot.close(answer));
       }
-      // Keys meant for the picture are not for Discover behind it.
-      snapshot.addEventListener('keydown', (e) => e.stopPropagation());
+      for (const box of document.querySelectorAll('dialog')) {
+        // Keys meant for a dialog are not for Discover behind it.
+        box.addEventListener('keydown', (e) => e.stopPropagation());
+        box.addEventListener('click', (e) => { if (e.target === box) { const r = box.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) box.close(); } });
+      }
+      const closed = (box) => new Promise((done) => { box.addEventListener('close', done, { once: true }); });
       const keepIt = async (url) => {
         const { running } = handle.info, img = snapshot.querySelector('img');
         img.src = url;
@@ -1865,7 +1896,7 @@
         if (running) handle.pause();
         snapshot.returnValue = '';
         snapshot.showModal();
-        await new Promise((done) => { snapshot.addEventListener('close', done, { once: true }); });
+        await closed(snapshot);
         if (running) handle.resume();
         return snapshot.returnValue === 'save';
       };
@@ -1895,14 +1926,25 @@
         }
         saving = false;
       };
+      const shareBox = document.getElementById('share');
+      document.getElementById('share-close').addEventListener('click', () => shareBox.close());
       const shareLink = async () => {
         const own = !selPalette.value || selPalette.value.startsWith('saved:');
         const url = makeLink(location.href, { shape: shapeNow(), palette: selPalette.value, colors: own ? loaded : null, params: handle.info.shapeParams });
-        // Phones have a share sheet; elsewhere the link is copied.
+        const text = shareText(NOTES[shapeNow()][0], Object.keys(NOTES).length);
+        // Phones have a sheet of their own, listing every app that can take it.
         if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-          try { await navigator.share({ title: NOTES[shapeNow()][0], url }); return; } catch (error) { if (error.name === 'AbortError') return; }
+          try { await navigator.share({ title: document.title, text, url }); return; } catch (error) { if (error.name === 'AbortError') return; }
         }
-        try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (_) { prompt('Copy this link:', url); }
+        const places = shareTargets(text, url), copy = document.getElementById('share-copy');
+        document.getElementById('share-text').textContent = text;
+        for (const link of shareBox.querySelectorAll('a')) link.href = places[link.dataset.to];
+        copy.lastElementChild.textContent = 'Copy link';
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(url); copy.lastElementChild.textContent = 'Copied'; } catch (_) { prompt('Copy this link:', url); }
+        };
+        shareBox.showModal();
+        await closed(shareBox);
       };
       document.getElementById('btn-save').addEventListener('click', savePicture);
       document.getElementById('btn-share').addEventListener('click', shareLink);
@@ -1954,7 +1996,7 @@
           held = e.pointerType === 'touch' && !e.isPrimary && held;
           if (due && !held) { due = false; if (playing) step('next'); }
         });
-        document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else if (!saving) timer?.play(); });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) timer?.pause(); else if (!waiting) timer?.play(); });
 
         // ---- Colours: a new palette with each shape, shifting at full speed.
         // Those with many different colours, the psychedelic ones twice as often as the rest.
@@ -2089,9 +2131,11 @@
         part('close').addEventListener('click', () => setOpen(false));
         // Another palette on the same shape, without touching the clock. One loaded but not
         // saved stays in the deck, so that Previous can bring it back.
-        // The clock waits for the picture.
-        part('save').addEventListener('click', async () => { timer?.pause(); await savePicture(); timer?.play(); });
-        part('share').addEventListener('click', shareLink);
+        // The clock waits for whatever has been opened.
+        let waiting = false;
+        const meanwhile = (task) => async () => { waiting = true; timer?.pause(); await task(); waiting = false; timer?.play(); };
+        part('save').addEventListener('click', meanwhile(savePicture));
+        part('share').addEventListener('click', meanwhile(shareLink));
         part('recolor').addEventListener('click', () => { stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
           setOpen(false);

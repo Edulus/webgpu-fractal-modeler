@@ -958,9 +958,10 @@ export async function initFractalBackground(canvas, options = {}) {
   // ---- Visibility / intersection gating ----
   let isVisible = true;
   let isIntersecting = true;
+  let paused = false;        // asked for; coming back to the tab does not undo it
 
   function updateRunning() {
-    const shouldRun = isVisible && isIntersecting && !state.disposed;
+    const shouldRun = isVisible && isIntersecting && !paused && !state.disposed;
     if (shouldRun) start();
     else stop();
   }
@@ -1914,8 +1915,8 @@ export async function initFractalBackground(canvas, options = {}) {
       keepTurning();
       nudgeRender();
     },
-    pause() { stop(); },
-    resume() { updateRunning(); },
+    pause() { paused = true; stop(); },
+    resume() { paused = false; updateRunning(); },
     destroy,
     // Introspection (handy for the demo HUD).
     get info() {

@@ -21,6 +21,20 @@ export function makeLink(page, { shape, palette, colors, params = {} }) {
   return link.href;
 }
 
+// What goes with it, and the places it can be handed to. Facebook takes only the
+// address, and writes the rest from the page's own description.
+export const shareText = (name, count) => `Check out this mesmerizing complex geometry explorer I found! Here is one of its ${count} shapes: ${name}.`;
+export function shareTargets(text, url) {
+  const both = encodeURIComponent(`${text} ${url}`), [t, u] = [text, url].map(encodeURIComponent);
+  return {
+    whatsapp: `https://wa.me/?text=${both}`,
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${u}`,
+    x: `https://twitter.com/intent/tweet?text=${t}&url=${u}`,
+    sms: `sms:?&body=${both}`,
+    email: `mailto:?subject=${encodeURIComponent('Complex Geometry Explorer')}&body=${both}`,
+  };
+}
+
 // Anything not recognised is left out: a link may be old, or mistyped.
 export function readLink(search) {
   const query = new URLSearchParams(search), out = {};
