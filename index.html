@@ -573,17 +573,25 @@
     }
     #discover button:hover:enabled { border-color: var(--accent); }
     #discover button:disabled { opacity: 0.35; cursor: default; }
-    #discover #discover-save, #discover #discover-share { flex: none; padding: 5px; border: none; background: none; line-height: 0; }
+    #discover #discover-save, #discover #discover-clip, #discover #discover-share { flex: none; padding: 5px; border: none; background: none; line-height: 0; }
     #discover header svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     #discover header { gap: 6px; }
     #picture-cover { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
     #picture-cover[hidden] { display: none; }
     #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 13; width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; text-align: center; padding: 9px 16px; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); backdrop-filter: blur(10px); color: var(--fg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
     #toast.show { opacity: 1; }
+    #clip [hidden], #filming[hidden] { display: none; }
+    #clip button:disabled { opacity: 0.6; cursor: default; }
+    #filming { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 14; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 18px; overflow: hidden; border-radius: 999px; background: var(--panel-bg); border: 1px solid var(--panel-border); color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #filming i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+    #filming button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--panel-border); background: rgba(255, 255, 255, 0.08); color: var(--fg); font: inherit; cursor: pointer; }
+    /* Nothing but the shape while it is filmed. */
+    body.filming :is(#panel, #discover, #hud, #toast) { visibility: hidden; }
+    body.filming #bg { pointer-events: none; }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
-    #snapshot, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
-    #snapshot::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
-    #snapshot img { display: block; max-width: 100%; max-height: calc(100dvh - 180px); margin: 0 auto; border-radius: 8px; }
+    #snapshot, #clip, #share { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
+    #snapshot::backdrop, #clip::backdrop, #share::backdrop { background: rgba(0, 0, 0, 0.72); }
+    #snapshot img, #clip video, #clip img { display: block; max-width: 100%; max-height: calc(100dvh - 180px); margin: 0 auto; border-radius: 8px; }
     #share { width: 340px; box-sizing: border-box; }
     #share h2 { margin: 4px 0 8px; font-size: 17px; }
     #share p { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: var(--muted); font-size: 13px; line-height: 1.45; text-align: left; }
@@ -592,11 +600,11 @@
     #share-places > *:hover, #share-places > *:focus-visible { border-color: var(--accent); }
     #share-places i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--brand); color: #fff; font-style: normal; font-size: 24px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
     #share-places svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    #snapshot p { margin: 12px 0 10px; font-size: 14px; }
-    #snapshot .row, #share .row { display: flex; gap: 10px; margin: 0; }
-    #snapshot button, #share .row button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
-    #snapshot button:hover, #share .row button:hover { border-color: var(--accent); }
-    #snapshot #snapshot-save { background: var(--accent); border-color: var(--accent); color: #0b0d16; font-weight: 600; }
+    #snapshot p, #clip p { margin: 12px 0 10px; font-size: 14px; }
+    #snapshot .row, #clip .row, #share .row { display: flex; gap: 10px; margin: 0; }
+    #snapshot button, #clip button, #share .row button { flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--panel-border); border-radius: 10px; cursor: pointer; }
+    #snapshot button:hover, #clip button:hover, #share .row button:hover { border-color: var(--accent); }
+    #snapshot #snapshot-save, #clip #clip-video { background: var(--accent); border-color: var(--accent); color: #0b0d16; font-weight: 600; }
     #discover #discover-heart { padding: 0 6px; border: none; background: none; font-size: 19px; line-height: 1; color: var(--muted); }
     #discover #discover-heart.on { color: #ff6b8b; }
     #discover #discover-close { padding: 2px 7px; border: none; background: none; color: var(--muted); }
@@ -944,6 +952,7 @@
       <button id="btn-reset">Reset view</button>
       <div class="row">
         <button id="btn-save">Take picture</button>
+        <button id="btn-clip">Make video</button>
         <button id="btn-share">Share link</button>
       </div>
     </details>
@@ -988,6 +997,13 @@
     <p>Keep this one?</p>
     <div class="row"><button id="snapshot-discard">Discard</button><button id="snapshot-save" class="on" autofocus>Save</button></div>
   </dialog>
+  <div id="filming" role="status" hidden><span>Filming… 0%</span><i></i><button id="filming-stop">Stop</button></div>
+  <dialog id="clip" aria-label="Your video">
+    <video loop muted autoplay playsinline></video>
+    <img alt="Your animated GIF" hidden>
+    <p></p>
+    <div class="row"><button id="clip-close">Discard</button><button id="clip-gif">Save GIF</button><button id="clip-video">Save video</button></div>
+  </dialog>
   <dialog id="share" aria-labelledby="share-title">
     <h2 id="share-title">Share this shape</h2>
     <p id="share-text"></p>
@@ -1004,7 +1020,7 @@
   <div id="toast" role="status"></div>
   <section id="discover" aria-label="Discover shapes" hidden>
     <div id="discover-progress" aria-hidden="true" hidden><div id="discover-timer"></div></div>
-    <header><span id="discover-kind"></span><button id="discover-save" aria-label="Take a picture" title="Take a picture of this moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5a1.5 1.5 0 0 1 1.5-1.5H8l1.5-2.5h5L16 7h3.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.5"/></svg></button><button id="discover-share" aria-label="Share a link to this shape" title="Share a link to this shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M5 11v9h14v-9"/></svg></button><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
+    <header><span id="discover-kind"></span><button id="discover-save" aria-label="Take a picture" title="Take a picture of this moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5a1.5 1.5 0 0 1 1.5-1.5H8l1.5-2.5h5L16 7h3.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.8" r="3.5"/></svg></button><button id="discover-clip" aria-label="Make a looping video" title="Make a looping video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 15 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 16.5zM15 10.5l6-3.5v10l-6-3.5z"/></svg></button><button id="discover-share" aria-label="Share a link to this shape" title="Share a link to this shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7 12 2.8 16.5 7M5 11v9h14v-9"/></svg></button><button id="discover-heart" aria-label="Favourite" aria-pressed="false"></button><button id="discover-close" aria-label="Close and show the controls" title="Close and show the controls (Esc)">✕</button></header>
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><button id="discover-recolor" aria-label="Change the colours" title="Change the colours"><i></i></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
@@ -1057,6 +1073,7 @@
     import { explainUnsupported } from './src/support.js';
     import { buildCatalog, locate, pick } from './src/catalog.js';
     import { createDeck, createFavouringDeck } from './src/deck.js';
+    import { recordClip } from './src/clip.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
 
@@ -1901,20 +1918,21 @@
         return snapshot.returnValue === 'save';
       };
       let saving = false;
+      const fileName = () => `${shapeNow()}-${selPalette.value.replace(/^saved:/, '') || 'palette'}`.replace(/[^\w-]+/g, '-');
+      const download = (href, name) => Object.assign(document.createElement('a'), { href, download: name }).click();
       const savePicture = async () => {
         if (saving) return;
         saving = true;
         document.getElementById('flash').animate({ opacity: [0.45, 0] }, 350);
         toast('Got it…', true);
-        // Named before the wait: auto-play may have moved on by the end of it.
-        const name = `${shapeNow()}-${selPalette.value.replace(/^saved:/, '') || 'palette'}`.replace(/[^\w-]+/g, '-');
+        const name = fileName();
         try {
           const blob = await handle.picture(document.getElementById('picture-cover'));
           if (!blob) throw new Error('nothing drawn');
           const url = URL.createObjectURL(blob);
           toastBox.classList.remove('show');
           if (await keepIt(url)) {
-            Object.assign(document.createElement('a'), { href: url, download: `${name}.png` }).click();
+            download(url, `${name}.png`);
             toast('Picture saved to your downloads');
           } else {
             toast('When you see one you love, tap the camera to catch it.', false, 4500);
@@ -1926,6 +1944,81 @@
         }
         saving = false;
       };
+      // ---- A looping video, or GIF (src/clip.js) ----------------------------
+      const clipBox = document.getElementById('clip'), filming = document.getElementById('filming');
+      const clipPart = (name) => document.getElementById(`clip-${name}`);
+      clipPart('close').addEventListener('click', () => clipBox.close());
+      const makeClip = async () => {
+        if (saving) return;
+        saving = true;
+        const stop = new AbortController(), name = fileName(), urls = [];
+        const address = (blob) => { const url = URL.createObjectURL(blob); urls.push(url); return url; };
+        const progress = (done) => {
+          filming.firstElementChild.textContent = `Filming… ${Math.floor(done * 100)}%`;
+          filming.children[1].style.transform = `scaleX(${done})`;
+        };
+        const escape = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); stop.abort(); } };
+        progress(0);
+        document.getElementById('filming-stop').onclick = () => stop.abort();
+        addEventListener('keydown', escape, true);
+        document.body.classList.add('filming');
+        filming.hidden = false;
+        let clip = null, failed = false;
+        try { clip = await recordClip(handle, canvas, { onProgress: progress, signal: stop.signal }); } catch (error) { failed = true; console.warn('Clip failed:', error); }
+        removeEventListener('keydown', escape, true);
+        document.body.classList.remove('filming');
+        filming.hidden = true;
+        if (clip) {
+          const { running } = handle.info, video = clipBox.querySelector('video'), image = clipBox.querySelector('img');
+          if (running) handle.pause();
+          const kept = (button, blob) => {
+            button.textContent = 'Saved ✓';
+            clipPart('close').textContent = 'Done';
+            clipBox.querySelector('p').textContent = `Saved to your downloads, ${(blob.size / 1e6).toFixed(1)} MB`;
+          };
+          let gif = null;
+          clipPart('close').textContent = 'Discard';
+          clipPart('gif').textContent = 'Save GIF';
+          clipPart('gif').disabled = false;
+          clipPart('video').hidden = video.hidden = !clip.video;
+          clipBox.querySelector('p').textContent = clip.video ? 'A 10 second loop. Keep it?' : 'This browser cannot make videos, but it can make a GIF.';
+          image.hidden = true;
+          if (clip.video) {
+            video.src = address(clip.video);
+            video.play().catch(() => {});
+            clipPart('video').textContent = 'Save video';
+            clipPart('video').onclick = () => { download(video.src, `${name}.mp4`); kept(clipPart('video'), clip.video); };
+          }
+          clipPart('gif').onclick = async () => {
+            const button = clipPart('gif');
+            button.disabled = true;
+            try {
+              if (!gif) {
+                button.textContent = 'Making… 0%';
+                gif = await clip.gif((done) => { button.textContent = `Making… ${Math.floor(done * 100)}%`; });
+              }
+              if (clipBox.open) {
+                const url = address(gif);
+                download(url, `${name}.gif`);
+                if (!clip.video) { image.src = url; image.hidden = false; }
+                kept(button, gif);
+              }
+            } catch (error) { console.warn('GIF failed:', error); button.textContent = 'GIF failed'; }
+            button.disabled = false;
+          };
+          clipBox.showModal();
+          await closed(clipBox);
+          video.removeAttribute('src');
+          video.load();
+          if (running) handle.resume();
+          setTimeout(() => urls.forEach((url) => URL.revokeObjectURL(url)), 60000);
+        } else if (failed || !stop.signal.aborted) {
+          toast('The video could not be made. Try again.');
+        }
+        saving = false;
+      };
+      document.getElementById('btn-clip').addEventListener('click', makeClip);
+
       const shareBox = document.getElementById('share');
       document.getElementById('share-close').addEventListener('click', () => shareBox.close());
       const shareLink = async () => {
@@ -2135,6 +2228,7 @@
         let waiting = false;
         const meanwhile = (task) => async () => { waiting = true; timer?.pause(); await task(); waiting = false; timer?.play(); };
         part('save').addEventListener('click', meanwhile(savePicture));
+        part('clip').addEventListener('click', meanwhile(makeClip));
         part('share').addEventListener('click', meanwhile(shareLink));
         part('recolor').addEventListener('click', () => { stepPalette(selPalette.value ? 'swap' : 'next'); showPalette(); makeRoom(); });
         part('controls').addEventListener('click', () => {
