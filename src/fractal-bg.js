@@ -171,6 +171,7 @@ export async function initFractalBackground(canvas, options = {}) {
     // input parallax
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     // navigation
+    poseSize: null,       // the canvas's size in pixels while filming, whatever the screen's
     posing: false,        // held still for picture()
     turnAsked: false,     // turning was asked for by the viewer, so reduced motion does not stop it
     turnRate: 0,          // the orbit view keeps turning at least this fast, radians/s
@@ -318,6 +319,7 @@ export async function initFractalBackground(canvas, options = {}) {
     const { relief } = state.load;
     let pxW = Math.max(1, Math.round(cssW * dpr * relief));
     let pxH = Math.max(1, Math.round(cssH * dpr * relief));
+    if (state.poseSize) [pxW, pxH] = state.poseSize;
     const swapFit = Math.min(1, texLimit / pxW, texLimit / pxH);
     if (swapFit < 1) {
       pxW = Math.max(1, Math.floor(pxW * swapFit));
@@ -1143,20 +1145,24 @@ export async function initFractalBackground(canvas, options = {}) {
 
   // Holds the view still, centred, at no less than `rung`, while `work` draws it; then
   // puts everything back as it was. Resolves to what `work` returns.
-  async function pose(rung, work) {
+  // size: the canvas's size meanwhile, if not the screen's; the rung is then taken as given.
+  async function pose(rung, work, size = null) {
     const { detailRung } = state, { yaw } = state.orbit, phases = [state.colorPhase, state.pulsePhase, state.paramPhase];
     state.posing = true;
     stop();
     try {
       // A GPU that is being spared gets no extra work.
-      if (state.load.relief === 1) applyRung(Math.max(detailRung, rung), 'picture');
+      state.poseSize = size;
+      if (state.load.relief === 1) applyRung(size ? rung : Math.max(detailRung, rung), 'picture');
+      if (size) resize();
       return await work();
     } finally {
       state.posing = false;
+      state.poseSize = null;
       state.orbit.yaw = yaw;
       [state.colorPhase, state.pulsePhase, state.paramPhase] = phases;
       if (!state.disposed && state.gpu) {
-        applyRung(detailRung, 'picture');
+        if (!applyRung(detailRung, 'picture') && size) resize();
         state.accumSamples = 0;
         state.temporal = { historyValid: false, stillCount: 0, accumHeld: 0 };
         renderFrame(performance.now());
@@ -1208,7 +1214,8 @@ export async function initFractalBackground(canvas, options = {}) {
   // shape, with the colours, the pulse and any change of shape each coming round a whole
   // number of times. onFrame(k, total) is called with frame k on the canvas, and must
   // copy it before awaiting. Resolves to whether it got to the end.
-  async function film({ seconds, fps, onFrame, signal }) {
+  // `size` is that of the frames: drawn no larger than they will be kept.
+  async function film({ seconds, fps, size, onFrame, signal }) {
     if (state.posing || state.disposed || !state.gpu) return false;
     await state.gpu.shape(state.fractalType).ready;
     if (state.posing) return false;
@@ -1223,20 +1230,36 @@ export async function initFractalBackground(canvas, options = {}) {
       state.pulsePhase = (pulsePhase + waves * t) % 1;
       state.paramPhase = (paramPhase + changes * t) % 1;
     };
-    return pose(PRESET_RUNG.medium, async () => {
+    // The GPU can be taken away for a moment, more so when it is worked hard. The page
+    // gets it back by itself: wait for that, and go on from the same frame, more gently.
+    let samples = 6, losses = 0;
+    const draw = async () => {
+      while (!await average(samples)) {
+        if (++losses > 3) return false;
+        const until = performance.now() + 20000;
+        while (!state.gpu) {
+          if (state.disposed || signal?.aborted || performance.now() > until) return false;
+          await nextFrame();
+        }
+        samples = 1;
+        applyRung(PRESET_RUNG.medium, 'picture');
+      }
+      return true;
+    };
+    return pose(PRESET_RUNG.high, async () => {
       // Time a few samples, to see how many each frame can have.
       const start = performance.now();
-      if (!await average(6)) return false;
-      const samples = Math.max(1, Math.min(4, Math.floor(90 / ((performance.now() - start) / 6))));
+      if (!await draw()) return false;
+      if (!losses) samples = Math.max(1, Math.min(4, Math.floor(90 / ((performance.now() - start) / 6))));
       for (let k = 0; k < total; k++) {
         if (signal?.aborted) return false;
         moment(k / total);
-        if (!await average(samples)) return false;
+        if (!await draw()) return false;
         await onFrame(k, total);
         await nextFrame();
       }
       return true;
-    });
+    }, size);
   }
 
   function resetAccum() {

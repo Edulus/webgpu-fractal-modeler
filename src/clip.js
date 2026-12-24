@@ -21,11 +21,11 @@ export function clipSize(width, height, most, step) {
   return [width, height].map((v) => Math.max(step, Math.round(v * scale / step) * step));
 }
 
-async function chooseCodec(width, height) {
+async function chooseCodec(width, height, careful) {
   if (typeof VideoEncoder === 'undefined') return null;
   // H.264 first: it plays everywhere, phones' own galleries and chat apps included.
   for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42e01f', 'vp09.00.40.08']) {
-    const config = { codec, width, height, bitrate: BITRATE, framerate: FPS, ...(codec.startsWith('avc1') ? { avc: { format: 'avc' } } : {}) };
+    const config = { codec, width, height, bitrate: BITRATE, framerate: FPS, ...(careful ? { hardwareAcceleration: 'prefer-software' } : {}), ...(codec.startsWith('avc1') ? { avc: { format: 'avc' } } : {}) };
     try { if ((await VideoEncoder.isConfigSupported(config)).supported) return config; } catch (_) { /* the next */ }
   }
   return null;
@@ -39,10 +39,11 @@ function paint(into, canvas) {
 }
 
 // Returns { video: Blob or null, gif: () => Promise<Blob>, width, height }, or null if stopped.
-export async function recordClip(handle, canvas, { onProgress = () => {}, signal } = {}) {
+// careful: made with the processor, not the graphics card's own encoder.
+export async function recordClip(handle, canvas, { onProgress = () => {}, signal, careful = false } = {}) {
   const [width, height] = clipSize(canvas.width, canvas.height, VIDEO_SIZE, 16);
   const [gifWidth, gifHeight] = clipSize(canvas.width, canvas.height, GIF_SIZE, 2);
-  const config = await chooseCodec(width, height);
+  const config = await chooseCodec(width, height, careful);
   const large = new OffscreenCanvas(width, height).getContext('2d');
   const small = new OffscreenCanvas(gifWidth, gifHeight).getContext('2d', { willReadFrequently: true });
   large.imageSmoothingQuality = small.imageSmoothingQuality = 'high';
@@ -58,11 +59,13 @@ export async function recordClip(handle, canvas, { onProgress = () => {}, signal
       },
       error(e) { failure = e; },
     });
-    encoder.configure(config);
   }
+  // A graphics card's encoder can fail where the processor's does not: start over with that.
+  const startOver = () => failure && !careful;
   try {
+    if (encoder) try { encoder.configure(config); } catch (e) { failure = e; }
     const finished = await handle.film({
-      seconds: SECONDS, fps: FPS, signal,
+      seconds: SECONDS, fps: FPS, signal, size: [width, height],
       async onFrame(k, total) {
         // Copied at once: a WebGPU canvas is blank after the task that drew it.
         paint(large, canvas);
@@ -70,24 +73,25 @@ export async function recordClip(handle, canvas, { onProgress = () => {}, signal
           paint(small, canvas);
           stills.push(small.getImageData(0, 0, gifWidth, gifHeight).data);
         }
-        if (encoder && !failure) {
+        if (startOver()) throw failure;
+        if (encoder && !failure) try {
           const frame = new VideoFrame(large.canvas, { timestamp: Math.round(k * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
           encoder.encode(frame, { keyFrame: k % (2 * FPS) === 0 });
           frame.close();
           while (encoder.encodeQueueSize > 6 && !failure) await new Promise((next) => { setTimeout(next, 4); });
-        }
+        } catch (e) { failure = e; }
         onProgress((k + 1) / total);
       },
     });
     if (!finished) return null;
-    if (encoder && !failure) await encoder.flush();
+    if (encoder && !failure) await encoder.flush().catch((e) => { failure = e; });
   } catch (e) {
-    if (!stills.length || !encoder) throw e;
-    failure = e;
+    if (!startOver()) throw e;
   } finally {
     if (encoder && encoder.state !== 'closed') encoder.close();
   }
   if (failure) console.warn('Video could not be encoded:', failure);
+  if (startOver()) return recordClip(handle, canvas, { onProgress, signal, careful: true });
   // Encoders asked for quality may hand frames over out of order; ours never look ahead.
   const inOrder = coded.every((f, i) => !i || f.at > coded[i - 1].at);
   const video = about && !failure && inOrder && coded.length === SECONDS * FPS
