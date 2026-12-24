@@ -191,13 +191,13 @@ These objects are defined by polynomial or transcendental equations. They can be
 | **Cayley cubic** | Four conical singularities and tetrahedral organization |
 | **Clebsch diagonal cubic** | Twenty-seven real lines on a cubic surface |
 | ~~**Chmutov surface family**~~ | **Shipped.** High numbers of singular points generated through Chebyshev polynomials |
-| **Roman surface** | Immersed projective plane with self-intersections |
+| ~~**Roman surface**~~ | **Shipped.** Immersed projective plane with self-intersections |
 | ~~**Boy’s surface**~~ | **Shipped.** Smooth immersion of the real projective plane |
 | **Steiner surface family** | Projective surfaces with characteristic singular loci |
-| **Enneper surface** | Self-intersecting minimal surface with strong rotational structure |
+| ~~**Enneper surface**~~ | **Shipped.** Self-intersecting minimal surface with strong rotational structure |
 | ~~**Costa surface**~~ | **Shipped.** Genus-one minimal surface with three ends |
-| **Helicoid–catenoid associate family** | Continuous deformation between two classical minimal surfaces |
-| **Dini surface** | Twisted pseudospherical surface with constant negative curvature |
+| ~~**Helicoid–catenoid associate family**~~ | **Shipped.** Continuous deformation between two classical minimal surfaces |
+| ~~**Dini surface**~~ | **Shipped.** Twisted pseudospherical surface with constant negative curvature |
 
 ## Hypercomplex and iterative fractals
 

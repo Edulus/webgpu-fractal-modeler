@@ -43,8 +43,9 @@ JavaScript it still works as one grouped list.
 | **Surfaces** | Triply periodic minimal surfaces | Gyroid, Schwarz P, Schwarz D, Neovius, Schoen I-WP, Lidinoid, Fischer–Koch S |
 | | Algebraic surfaces | Barth sextic (65 nodes), Cayley nodal cubic (4), Clebsch diagonal cubic (27 lines), Kummer quartic (16), Chmutov (54 at degree 6) |
 | | Ruled surfaces | Hyperboloid of one sheet, Hyperbolic paraboloid |
-| | One-sided surfaces | Klein bottle, Boy's surface |
-| | Minimal surfaces | Costa's surface |
+| | One-sided surfaces | Klein bottle, Boy's surface, Roman surface |
+| | Minimal surfaces | Helicoid to catenoid, Enneper's surface, Costa's surface |
+| | Constant negative curvature | Dini's surface |
 | | Tori and higher genus | Horn torus, Spindle torus, Linked tori (Hopf link), Genus-two surface |
 | | Superquadrics and supershapes | Superquadric, Supertoroid, Superhyperboloids of one and two sheets, Supershape, Spherical harmonics, Tanglecube |
 | **Polyhedra** | Stellated and star polyhedra | Stella octangula, Small stellated dodecahedron, Great dodecahedron, Great stellated dodecahedron |
@@ -169,8 +170,6 @@ step. That sets the cost of each remaining type.
 
 **Expensive: needs new engine work**
 
-- Surfaces defined only parametrically — Costa, Boy's surface, the Klein bottle,
-  Enneper — have no usable implicit form; they need a mesh pipeline.
 - Simulation-grown forms — reaction–diffusion, diffusion-limited aggregation,
   crystal growth — need a compute step and stored state.
 - Two-dimensional objects — circle packings, Ford circles, Penrose and
@@ -337,3 +336,17 @@ Four more meshes, ids 91-94, with sliders throughout.
 - A mesh with no natural grid can give a third grid coordinate, and its windows are cut
   from a lattice in space.
 - `rel.atMost` lets one slider be limited by another, equality allowed.
+
+### Session 10: four classical surfaces
+
+Meshes 95-98, all given by a formula for their points.
+
+- **Enneper's surface**, of any order from 1 to 6, followed as far out as you like.
+- **Roman surface**, with a slider along Apéry's family to a Boy's surface.
+- **Dini's surface**. Its rim is a sharp edge where the slope along the profile vanishes,
+  so its normals come from the formula.
+- **Helicoid to catenoid** bends in the shader and moves by itself. Every stage is a
+  linear map of the same four numbers a vertex plus its grid coordinates, which a mesh
+  style can now read (`at` in `mesh.wgsl.js`). It has no baked occlusion.
+- `tools/mesh.test.js` checks that the minimal surfaces are minimal, that the bending
+  stretches nothing, Steiner's equation, and Dini's constant curvature.

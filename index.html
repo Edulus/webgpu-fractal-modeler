@@ -774,9 +774,15 @@
         <optgroup label="One-sided surfaces" data-family="Surfaces">
           <option value="kleinbottle">Klein bottle</option>
           <option value="boy">Boy’s surface</option>
+          <option value="roman">Roman surface</option>
         </optgroup>
         <optgroup label="Minimal surfaces" data-family="Surfaces">
+          <option value="helicoid">Helicoid to catenoid</option>
+          <option value="enneper">Enneper’s surface</option>
           <option value="costa">Costa’s surface</option>
+        </optgroup>
+        <optgroup label="Constant negative curvature" data-family="Surfaces">
+          <option value="dini">Dini’s surface</option>
         </optgroup>
         <optgroup label="Superquadrics and supershapes" data-family="Surfaces">
           <option value="superquadric">Superquadric</option>
@@ -1589,6 +1595,14 @@
           'A bottle with one side: follow its wall and you pass from outside to inside without crossing an edge. In four dimensions it need not cut through itself; in ours the neck has to. The windows let you see where it goes.'],
         boy: ['Boy\u2019s surface',
           'A disc whose edge is glued to itself, each point to the one opposite. Hilbert set Werner Boy to prove this could not be done smoothly in three dimensions; in 1901 Boy found this instead.'],
+        roman: ['Roman surface',
+          'Steiner found it in Rome in 1844. Like Boy\u2019s surface it is a disc with opposite edge points glued, but it is pinched at six points. The slider carries it into Boy\u2019s surface, where the pinches are gone.'],
+        enneper: ['Enneper\u2019s surface',
+          'A soap-film surface from 1864, with one of the simplest formulas of any. Near the middle it is a saddle; followed further out, its wings curl over and pass through each other.'],
+        dini: ['Dini\u2019s surface',
+          'A trumpet twisted into a spiral shell. It curves by the same negative amount at every point, as a sphere does by a positive one, so a small patch of it obeys the geometry of the hyperbolic plane.'],
+        helicoid: ['Helicoid to catenoid',
+          'A spiral ramp that bends into the soap film between two rings, and back. No part is stretched or torn on the way, and at every moment it is a minimal surface.'],
         costa: ['Costa\u2019s surface',
           'A soap-film surface with three openings to infinity that never crosses itself, found by Celso Costa in 1982. For two centuries only the plane, the catenoid and the helicoid had been known to do that so simply.'],
         calabiyau: ['Calabi\u2013Yau cross-section',

@@ -2,6 +2,7 @@
 import {
   buildMesh, meshKey, kleinPoint, boyPoint, costaPoint, calabiPoint, VERTEX_FLOATS,
   superPoint, supershapePoint, hyperPoint, harmonic, tangle, tangleScale,
+  enneperPoint, romanPoint, diniPoint, bendPoint,
 } from '../src/meshes.js';
 import { meshWGSL, MESH_STYLES } from '../src/shaders/mesh.wgsl.js';
 import { SHAPES } from '../src/shapes.js';
@@ -50,6 +51,41 @@ ok(worst(200, () => {
   ok(conformal < 2e-3 && harmonic < 2e-3, `Costa: conformal (${conformal.toExponential(1)}) and harmonic (${harmonic.toExponential(1)}), so its mean curvature is zero`);
   ok(periodic < 1e-9, 'Costa: closes up over the square lattice, so it is a torus with three points removed');
 }
+
+// ---- Enneper, helicoid and catenoid: minimal ---------------------------------------------
+const slopes = (f, x, y, h = 1e-4) => {
+  const [c, e, w, n, s] = [f(x, y), f(x + h, y), f(x - h, y), f(x, y + h), f(x, y - h)];
+  return { x: e.map((v, k) => (v - w[k]) / (2 * h)), y: n.map((v, k) => (v - s[k]) / (2 * h)), sum: e.map((v, k) => (v + w[k] + n[k] + s[k] - 4 * c[k]) / (h * h)) };
+};
+const notMinimal = (f, x, y) => { const d = slopes(f, x, y), size = dot(d.x, d.x); return max(abs(size - dot(d.y, d.y)) / size, abs(dot(d.x, d.y)) / size, hypot(...d.sum) / size); };
+ok(worst(300, () => { const k = 1 + Math.floor(random() * 6), a = random() * TAU, r = 0.2 + random(); return notMinimal((x, y) => enneperPoint(k, x, y), r * cos(a), r * sin(a)); }) < 1e-4,
+   'Enneper: conformal and harmonic at every order, so minimal');
+ok(worst(300, () => { const turn = random(); return notMinimal((a, v) => bendPoint(turn, a, v), (random() - 0.5) * TAU, 3 * random() - 1.5); }) < 1e-4,
+   'helicoid to catenoid: minimal at every stage');
+ok(worst(300, () => {
+  const a = random() * TAU, v = 3 * random() - 1.5, size = (turn) => { const d = slopes((x, y) => bendPoint(turn, x, y), a, v); return dot(d.x, d.x); };
+  return abs(size(random()) / size(0) - 1);
+}) < 1e-5, 'helicoid to catenoid: nothing is stretched');
+ok(worst(200, () => { const v = 3 * random() - 1.5, a = random() * TAU, p = bendPoint(0.25, a, v), q = bendPoint(0, a, v); return max(abs(hypot(p[0], p[2]) - Math.cosh(p[1])), abs(q[0] * cos(q[1]) + q[2] * sin(q[1]))); }) < 1e-9,
+   'helicoid to catenoid: the ends are the helicoid and the catenoid');
+
+// ---- Roman and Dini ----------------------------------------------------------------------
+ok(worst(300, () => { const b = random(), a = random() * TAU, r = PI / 2; return dist(romanPoint(b, r * cos(a), r * sin(a)), romanPoint(b, -r * cos(a), -r * sin(a))); }) < 1e-9,
+   'Roman: opposite edge points coincide, all the way to Boy');
+ok(worst(300, () => {
+  // Steiner's equation on three axes at right angles, equally inclined to the upright;
+  // the three double lines cross at height 1, and the whole is sqrt(3) times his.
+  const a = random() * TAU, r = random() * PI / 2, p = romanPoint(0, r * cos(a), r * sin(a));
+  const [x, y, z] = [0, 1, 2].map((k) => { const t = k * TAU / 3; return ((1 - p[1]) + Math.SQRT2 * (p[0] * cos(t) + p[2] * sin(t))) / 3; });
+  return abs(x * x * y * y + y * y * z * z + z * z * x * x - x * y * z);
+}) < 1e-9, 'Roman: every point satisfies Steiner\'s equation');
+ok(worst(300, () => {
+  const twist = 0.05 + 0.45 * random(), a = random() * TAU, t = random() < 0.5 ? -0.1 - 2.5 * random() : 0.1 + 0.3 * random(), h = 1e-4;
+  // Curvature is the area the normal sweeps over the area the point does.
+  const point = slopes((x, y) => diniPoint(twist, x, y).p, a, t, h), normal = slopes((x, y) => diniPoint(twist, x, y).n, a, t, h), n = diniPoint(twist, a, t).n;
+  const det = (u, v) => n[0] * (u[1] * v[2] - u[2] * v[1]) + n[1] * (u[2] * v[0] - u[0] * v[2]) + n[2] * (u[0] * v[1] - u[1] * v[0]);
+  return abs(det(normal.x, normal.y) / det(point.x, point.y) * (1 + twist * twist) + 1);
+}) < 1e-3, 'Dini: the same negative curvature everywhere');
 
 // ---- Calabi-Yau ------------------------------------------------------------------
 {
@@ -149,7 +185,7 @@ ok(worst(300, () => {
     ok(off < 1e-3 && got === euler && [...edges.values()].every((n) => n === 2), `tanglecube at ${openness}: ${what}, watertight (Euler ${got})`);
   }
 }
-for (const name of ['superquadric', 'supertoroid', 'supershape', 'harmonic', 'hyperboloidone', 'hyperboloidtwo', 'tanglecube']) {
+for (const name of ['superquadric', 'supertoroid', 'supershape', 'harmonic', 'hyperboloidone', 'hyperboloidtwo', 'tanglecube', 'enneper', 'roman', 'dini']) {
   const list = paramsFor(name).filter((p) => p.key !== 'windows'), base = defaultsFor(name);
   let bad = 0, wide = 0;
   for (let c = 0; c < 2 ** list.length; c++) {
