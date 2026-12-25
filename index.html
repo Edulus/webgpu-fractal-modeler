@@ -2015,7 +2015,7 @@
         let heard = false;
         try {
           const mine = ear = await listen((sound) => {
-            heard ||= sound.presence > 0.5;
+            if (!heard && sound.presence > 0.5) { heard = true; toast('I can hear the music.', false, 2500); }
             handle.setSound(sound);
             listenButtons[0].style.setProperty('--loud', (0.45 + 0.75 * sound.level).toFixed(2));
           });
@@ -2549,7 +2549,7 @@
         const pulse = document.getElementById('pulse-speed');
         pulse.addEventListener('input', () => {
           document.getElementById('pulse-value').textContent = Number(pulse.value) ? pulse.value : 'off';
-          handle.setPulse(0.11 * Number(pulse.value));
+          handle.setPulse(0.099 * Number(pulse.value));
         });
       }
 
