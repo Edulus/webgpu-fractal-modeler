@@ -20,11 +20,70 @@ const clamp = (v) => Math.min(1, Math.max(0, v));
 // How far to go towards a target in dt, for a given time constant.
 const step = (dt, seconds) => 1 - Math.exp(-dt / seconds);
 
-export function createEar() {
+// Keeping time. By the time a beat has come through the microphone, been measured, and the
+// picture of it has reached the screen, it is past. So the tempo is worked out from the
+// last few seconds, and each beat is struck LEAD seconds before it is due to be heard.
+export const LEAD = 0.16;
+const TICK = 0.01, MEMORY = 600;                 // rises, a hundred a second, for six seconds
+const SHORTEST = 38, LONGEST = 110;              // ticks between beats: 158 to 55 a minute
+
+function createMetronome() {
+  const rises = new Float32Array(MEMORY), line = new Float32Array(MEMORY), alike = new Float32Array(2 * LONGEST + 2);
+  let time = 0, ticks = 0, checked = 0, period = 0, next = 0;
+  const past = (k) => line[MEMORY - 1 - k];      // k ticks ago
+  // Between whole ticks, by the parabola through the highest point and its neighbours.
+  const between = (a, b, c) => (a + c - 2 * b < 0 ? 0.5 * (a - c) / (a + c - 2 * b) : 0);
+
+  const study = () => {
+    let mean = 0;
+    for (const v of rises) mean += v / MEMORY;
+    for (let i = 0; i < MEMORY; i++) line[i] = rises[(ticks + i) % MEMORY] - mean;
+    const likeness = (lag) => { let sum = 0; for (let i = lag; i < MEMORY; i++) sum += line[i] * line[i - lag]; return sum / (MEMORY - lag); };
+    const all = likeness(0);
+    if (ticks < 300 || all < 1e-5) { period = 0; return; }
+    for (let lag = SHORTEST - 1; lag < alike.length; lag++) alike[lag] = likeness(lag) / all;
+    // What repeats after one beat repeats after two. Of tempos that fit, the middling.
+    let best = 0, top = 0;
+    for (let lag = SHORTEST; lag <= LONGEST; lag++) {
+      const fit = (alike[lag] + 0.5 * Math.max(alike[2 * lag - 1], alike[2 * lag], alike[2 * lag + 1])) * Math.exp(-0.5 * (Math.log2(lag / 52) / 0.9) ** 2)
+        * (period && Math.abs(lag - period) < 3 ? 1.15 : 1);
+      if (fit > top) { top = fit; best = lag; }
+    }
+    if (top < (period ? 0.22 : 0.35)) { period = 0; return; }
+    const lag = best + between(alike[best - 1], alike[best], alike[best + 1]);
+    // Where in the beat are we? Where the rises of late line up best.
+    const lined = (ago) => { let sum = 0; for (let k = 0; k < 6 && ago + k * lag < MEMORY - 1; k++) sum += past(Math.round(ago + k * lag)) * 0.85 ** k; return sum; };
+    let when = 0, most = -Infinity;
+    for (let ago = 0; ago < lag; ago++) { const v = lined(ago); if (v > most) { most = v; when = ago; } }
+    const last = ticks - 1 - when - between(lined(when - 1 < 0 ? 0 : when - 1), most, lined(when + 1));
+    if (!period) next = last;
+    period = lag;
+    // Ease towards it if it is near, so that no single look can jolt the count.
+    const off = last - next - Math.round((last - next) / lag) * lag;
+    next += Math.abs(off) < 0.12 * lag ? 0.4 * off : off;
+  };
+
+  // Returns null when there is no steady beat, or whether one is to be struck now.
+  return (rise, dt, lead) => {
+    time += dt;
+    while (ticks < Math.floor(time / TICK)) rises[ticks++ % MEMORY] = rise;
+    if (time - checked > 0.2) { checked = time; study(); }
+    if (!period) return null;
+    const now = (time + lead) / TICK;
+    if (now < next) return false;
+    const late = now - next;
+    next += period * (Math.floor(late / period) + 1);
+    return late < 0.25 * period;
+  };
+}
+
+// lead(): how many seconds early to strike a beat that can be foreseen.
+export function createEar(lead = () => LEAD) {
+  const metronome = createMetronome();
   const slow = new Float64Array(SLICES.length - 1), peak = new Float64Array(SLICES.length - 1);
   const range = { bass: [0, 0], mid: [0, 0], high: [0, 0] };
   let since = 1, usual = 0, kick = 0, presence = 0, recent = 0, heard = false;
-  const out = { presence: 0, bass: 0, level: 0, beat: false, light: 0, swell: 0, shift: 0, spin: 0 };
+  const out = { presence: 0, bass: 0, level: 0, beat: false, steady: false, light: 0, swell: 0, shift: 0, spin: 0 };
 
   // spectrum: decibels, one value for each `width` hertz. dt: seconds since the last.
   // Returns: presence, whether there is music, 0 to 1; light and swell, 0 to 1; shift, how
@@ -67,7 +126,10 @@ export function createEar() {
     }
     heard = true;
     since += dt;
-    out.beat = since >= BEAT_GAP && presence > 0.25 && rise > 0.16 && rise > 1.9 * usual;
+    // Music with no steady beat is followed as it comes.
+    const struck = metronome(rise, dt, lead());
+    out.steady = struck !== null;
+    out.beat = since >= BEAT_GAP && presence > 0.25 && (struck ?? (rise > 0.16 && rise > 1.9 * usual));
     usual += (rise - usual) * step(dt, 1.2);
     if (out.beat) { since = 0; kick = 0.75 + 0.25 * Math.max(now.bass, now.mid); }
     kick *= Math.exp(-dt / 0.28);
@@ -102,9 +164,9 @@ const SILENT_FOR = 2;   // seconds of nothing at all before trying another way i
 // withholding it: another app, such as a call, has it, or a car's Bluetooth stands in for
 // it. So one that is silent is asked for once more, another way, and trouble() says what
 // seems to be wrong: 'asleep', 'silent', 'handsfree', 'faint' or 'steady', sound without music in it.
-export async function listen(onHear) {
+export async function listen(onHear, lead) {
   // Made during the tap: a browser may keep one silent that is made after a long wait for permission.
-  const audio = new AudioContext(), analyser = audio.createAnalyser(), hear = createEar();
+  const audio = new AudioContext(), analyser = audio.createAnalyser(), hear = createEar(lead);
   let stream, source, stopped = false, finish;
   const ended = new Promise((done) => { finish = done; });
   // Nothing is listened to while the page is out of sight.

@@ -159,6 +159,7 @@
     }
     #diag-msg { min-height: 1.2em; font-size: 11px; color: var(--accent); }
     #panel label.slider { gap: 2px; font-size: 12px; }
+    #beat-timing[hidden] { display: none; }
     /* A range input carries an intrinsic width of its own (~129px in Chromium)
        and, like every other grid item, min-width:auto keeps it from shrinking
        below that. Inside the 178px of content a phone panel has, that is what
@@ -986,11 +987,13 @@
       <button id="btn-fly">Fly through</button>
       <button id="btn-reset">Reset view</button>
       <div class="row">
-        <button id="btn-save">Take picture</button>
-        <button id="btn-clip">Make video</button>
-        <button id="btn-share">Share link</button>
+        <button id="btn-save" title="Take picture">Picture</button>
+        <button id="btn-clip" title="Make video">Video</button>
+        <button id="btn-share" title="Share link">Share</button>
       </div>
       <button id="btn-listen" aria-pressed="false">React to music</button>
+      <label class="slider" id="beat-timing" hidden><span>Beat timing · <output>on time</output></span>
+        <input type="range" min="-160" max="240" step="20" value="0" aria-label="Beat timing: left strikes later, right earlier" /></label>
     </details>
 
     <details id="img-io">
@@ -1121,7 +1124,7 @@
     import { recordClip } from './src/clip.js';
     import { createTransitions, TRANSITIONS } from './src/transition.js';
     import { shop } from './src/shop.js';
-    import { listen } from './src/sound.js';
+    import { listen, LEAD } from './src/sound.js';
     import { article } from './src/wiki.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
     import { createFavourites } from './src/favourites.js';
@@ -1996,7 +1999,20 @@
       // ---- Music (src/sound.js) ---------------------------------------------
       const listenButtons = ['discover-listen', 'btn-listen'].map((id) => document.getElementById(id));
       let ear = null, asking = false;
+      // How much of a head start a beat needs depends on the phone or computer, so it can be set by ear.
+      const beatTiming = document.getElementById('beat-timing'), BEAT_KEY = 'fractal-bg:beat-timing', [beatSlider] = beatTiming.getElementsByTagName('input');
+      try { beatSlider.value = localStorage.getItem(BEAT_KEY) ?? 0; } catch (_) { /* no storage */ }
+      const showTiming = () => {
+        const ms = Number(beatSlider.value);
+        beatTiming.querySelector('output').textContent = ms ? `${Math.abs(ms)} ms ${ms > 0 ? 'earlier' : 'later'}` : 'on time';
+      };
+      showTiming();
+      beatSlider.addEventListener('input', () => {
+        showTiming();
+        try { localStorage.setItem(BEAT_KEY, beatSlider.value); } catch (_) { /* no storage */ }
+      });
       const showListening = (on) => {
+        beatTiming.hidden = !on;
         for (const button of listenButtons) button.setAttribute('aria-pressed', on);
         listenButtons[0].title = on ? 'Stop reacting to music' : 'React to music playing near this device';
         listenButtons[1].textContent = on ? 'Stop reacting to music' : 'React to music';
@@ -2025,7 +2041,7 @@
             if (!heard && sound.presence > 0.5) { heard = true; toast('I can hear the music.', false, 2500); }
             handle.setSound(sound);
             listenButtons[0].style.setProperty('--loud', (0.45 + 0.75 * sound.level).toFixed(2));
-          });
+          }, () => LEAD + Number(beatSlider.value) / 1000);
           showListening(true);
           toast('Listening. Play some music near this device. Nothing is recorded.', false, 4500);
           mine.ended.then(() => { if (ear === mine) stopListening(); });
