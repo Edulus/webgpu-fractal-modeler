@@ -90,36 +90,69 @@ export function createEar() {
   };
 }
 
+// The microphone as it is: phones clean up a voice by removing just what makes it music.
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+const HANDS_FREE = /bluetooth|hands.?free|headset/i;
+const SILENT_FOR = 2;   // seconds of nothing at all before trying another way in
+
 // Listens until stop() is called. onHear gets what createEar() makes of each moment.
 // Rejects if there is no microphone, or the visitor would rather not.
+//
+// A microphone in a room is never perfectly silent. When every sample is zero the phone is
+// withholding it: another app, such as a call, has it, or a car's Bluetooth stands in for
+// it. So one that is silent is asked for once more, another way, and trouble() says what
+// seems to be wrong: 'asleep', 'silent', 'handsfree', 'faint' or 'steady', sound without music in it.
 export async function listen(onHear) {
-  // Phones clean up a voice by removing just what makes it music.
   // Made during the tap: a browser may keep one silent that is made after a long wait for permission.
   const audio = new AudioContext(), analyser = audio.createAnalyser(), hear = createEar();
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  } catch (error) { audio.close(); throw error; }
-  audio.resume();
+  let stream, source, stopped = false, finish;
+  const ended = new Promise((done) => { finish = done; });
+  // Nothing is listened to while the page is out of sight.
+  const attend = () => { for (const track of stream.getTracks()) track.enabled = !document.hidden; if (!document.hidden) audio.resume(); };
+  const label = () => stream.getAudioTracks()[0]?.label || '';
+  const open = async (constraints) => {
+    const next = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+    if (stopped) { for (const track of next.getTracks()) track.stop(); return; }
+    source?.disconnect();
+    stream = next;
+    source = audio.createMediaStreamSource(stream);
+    source.connect(analyser);
+    stream.getTracks()[0].addEventListener('ended', finish, { once: true });   // unplugged, or permission taken back
+    attend();
+  };
   analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0;
   analyser.minDecibels = -110;
-  audio.createMediaStreamSource(stream).connect(analyser);
+  try { await open(RAW); } catch (error) { audio.close(); throw error; }
+  audio.resume();
+
+  const again = async () => {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.label);
+    const own = HANDS_FREE.test(label()) && inputs.find((d) => !HANDS_FREE.test(d.label) && d.deviceId !== 'default');
+    // Let go first: a phone may not lend the same microphone twice.
+    for (const track of stream.getTracks()) track.stop();
+    await open(own ? { ...RAW, deviceId: { exact: own.deviceId } } : true).catch(() => open(RAW));
+  };
+
   const spectrum = new Float32Array(analyser.frequencyBinCount);
-  let last = performance.now();
+  let last = performance.now(), quiet = 0, tried = false, loudest = -Infinity;
   // On a clock of its own: a GPU that draws slowly should not make it miss a beat.
   const timer = setInterval(() => {
-    const now = performance.now();
-    analyser.getFloatFrequencyData(spectrum);
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    // Before the first sound arrives every value is minus infinity.
-    if (dt > 0 && Number.isFinite(spectrum[1])) onHear(hear(spectrum, audio.sampleRate / analyser.fftSize, dt));
+    if (dt <= 0 || document.hidden || audio.state !== 'running') return;
+    analyser.getFloatFrequencyData(spectrum);
+    // With nothing but zeros to go on, every value is minus infinity.
+    if (!Number.isFinite(spectrum[1])) {
+      quiet += dt;
+      if (quiet > SILENT_FOR && !tried) { tried = true; again().catch(finish); }
+      return;
+    }
+    quiet = 0;
+    loudest = Math.max(loudest, ...spectrum.subarray(2, 400));
+    onHear(hear(spectrum, audio.sampleRate / analyser.fftSize, dt));
   }, 16);
-  // Nothing is listened to while the page is out of sight.
-  const attend = () => { for (const track of stream.getTracks()) track.enabled = !document.hidden; };
   document.addEventListener('visibilitychange', attend);
-  let stopped = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -128,6 +161,10 @@ export async function listen(onHear) {
     for (const track of stream.getTracks()) track.stop();
     audio.close();
   };
-  // Unplugged, or permission taken back.
-  return { stop, ended: new Promise((done) => { stream.getTracks()[0].addEventListener('ended', done, { once: true }); }) };
+  const trouble = () => {
+    if (audio.state !== 'running') return 'asleep';
+    if (quiet > 0.5 || loudest === -Infinity) return HANDS_FREE.test(label()) ? 'handsfree' : 'silent';
+    return loudest < -80 ? 'faint' : 'steady';
+  };
+  return { stop, ended, trouble };
 }
