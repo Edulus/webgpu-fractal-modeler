@@ -1,6 +1,6 @@
 // The ear, played synthetic music: beats are caught, noise and silence are not music, and
 // nothing flashes faster than is safe.
-import { createEar, BEAT_GAP } from '../src/sound.js';
+import { createEar, BEAT_GAP, LEAD } from '../src/sound.js';
 
 let failed = 0;
 const ok = (good, what) => { console.log(`${good ? 'ok  ' : 'FAIL'} ${what}`); if (!good) failed++; };
@@ -30,6 +30,17 @@ for (const [bpm, gain] of [[120, 0.003], [96, 0.0005], [100, 0.0002]]) {
   const run = play(phone(bpm, gain), 20), got = beats(run, 5), due = 15 * bpm / 60, late = run.slice(300);
   ok(Math.abs(got.length - due) <= due * 0.12, `through a phone at ${bpm} a minute: ${got.length} beats of ${due}`);
   ok(Math.max(...late.map((o) => o.light)) > 0.45 && Math.max(...late.map((o) => o.swell)) > 0.45, '  and they show');
+}
+// In time: struck ahead of the beat by the lead, whatever the tempo, and still so when it changes.
+const early = (run, bpm, from) => beats(run, from).map((t) => { const p = 60 / bpm, x = ((t + LEAD) % p + p) % p; return x > p / 2 ? x - p : x; });
+for (const [bpm, make] of [[120, band], [93, band], [128, phone], [75, phone], [150, phone]]) {
+  const off = early(play(make(bpm, 0.003), 20), bpm, 7), worst = Math.max(...off.map(Math.abs));
+  ok(off.length >= 13 * bpm / 60 - 2 && worst < 0.045, `keeps time at ${bpm} a minute: never more than ${Math.round(worst * 1000)} ms out over ${off.length} beats`);
+}
+{
+  const ear = createEar(); play(phone(120, 0.003), 12, ear);
+  const off = early(play(phone(90, 0.003), 20, ear), 90, 9);
+  ok(off.length >= 15 && Math.max(...off.map(Math.abs)) < 0.045, 'and finds the new time when the song changes');
 }
 const quick = play(band(400, 0.02), 20), at = beats(quick);
 ok(at.length > 5 && at.every((t, i) => !i || t - at[i - 1] >= BEAT_GAP - 1e-6), 'however fast the music, beats stay apart');
