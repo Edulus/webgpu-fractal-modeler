@@ -623,6 +623,11 @@
     #change-by { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
     #change-by select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 9px; border: 1px solid var(--panel-border); background: #080a12; color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
     #change-by select:hover { border-color: var(--accent); }
+    /* While the music plays, its timing shares this row, so that the card keeps its size. */
+    #discover-beat { flex: 1.5; min-width: 0; display: flex; align-items: center; gap: 8px; }
+    #discover-beat[hidden], #change-by:has(#discover-beat:not([hidden])) > label:first-child { display: none; }
+    #discover-beat input { flex: 1; min-width: 0; margin: 0; height: 24px; accent-color: var(--accent); touch-action: none; }
+    #discover-beat output { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
     #flash { position: fixed; inset: 0; z-index: 14; background: #fff; opacity: 0; pointer-events: none; }
     #snapshot, #clip, #share, #posters { padding: 14px; border: 1px solid var(--panel-border); border-radius: 16px; background: #0b0d16; color: var(--fg); text-align: center; max-width: calc(100vw - 32px); }
     #snapshot::backdrop, #clip::backdrop, #share::backdrop, #posters::backdrop { background: rgba(0, 0, 0, 0.72); }
@@ -1071,7 +1076,8 @@
       <button id="discover-listen" aria-pressed="false" aria-label="React to music" title="React to music playing near this device"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 3.500v17M17 8v8M21 10.500v3"/></svg></button>
       <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
     <label id="discover-transform"><span></span><input type="range"><output></output></label>
-    <label id="change-by">Change shapes by <select id="sel-change" aria-label="How one shape gives way to the next"></select></label>
+    <div id="change-by"><label for="sel-change">Change shapes by</label><select id="sel-change" aria-label="How one shape gives way to the next"></select>
+      <label id="discover-beat" hidden>Beat<input type="range" min="-160" max="240" step="20" value="0" aria-label="Beat timing: left strikes later, right earlier"><output></output></label></div>
     <footer>
       <button id="discover-previous" title="Left arrow key">← Previous</button>
       <span id="discover-count"></span>
@@ -2000,19 +2006,23 @@
       const listenButtons = ['discover-listen', 'btn-listen'].map((id) => document.getElementById(id));
       let ear = null, asking = false;
       // How much of a head start a beat needs depends on the phone or computer, so it can be set by ear.
-      const beatTiming = document.getElementById('beat-timing'), BEAT_KEY = 'fractal-bg:beat-timing', [beatSlider] = beatTiming.getElementsByTagName('input');
-      try { beatSlider.value = localStorage.getItem(BEAT_KEY) ?? 0; } catch (_) { /* no storage */ }
+      const beatTiming = document.getElementById('beat-timing'), BEAT_KEY = 'fractal-bg:beat-timing', cardBeat = document.getElementById('discover-beat');
+      const [beatSlider, cardSlider] = [beatTiming, cardBeat].map((row) => row.querySelector('input'));
       const showTiming = () => {
         const ms = Number(beatSlider.value);
+        cardSlider.value = ms;
         beatTiming.querySelector('output').textContent = ms ? `${Math.abs(ms)} ms ${ms > 0 ? 'earlier' : 'later'}` : 'on time';
+        cardBeat.querySelector('output').textContent = ms ? `${Math.abs(ms)} ${ms > 0 ? 'early' : 'late'}` : 'on time';
       };
+      try { beatSlider.value = localStorage.getItem(BEAT_KEY) ?? 0; } catch (_) { /* no storage */ }
       showTiming();
-      beatSlider.addEventListener('input', () => {
+      for (const slider of [beatSlider, cardSlider]) slider.addEventListener('input', () => {
+        beatSlider.value = slider.value;
         showTiming();
-        try { localStorage.setItem(BEAT_KEY, beatSlider.value); } catch (_) { /* no storage */ }
+        try { localStorage.setItem(BEAT_KEY, slider.value); } catch (_) { /* no storage */ }
       });
       const showListening = (on) => {
-        beatTiming.hidden = !on;
+        beatTiming.hidden = cardBeat.hidden = !on;
         for (const button of listenButtons) button.setAttribute('aria-pressed', on);
         listenButtons[0].title = on ? 'Stop reacting to music' : 'React to music playing near this device';
         listenButtons[1].textContent = on ? 'Stop reacting to music' : 'React to music';
