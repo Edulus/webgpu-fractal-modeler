@@ -2008,6 +2008,13 @@
         listenButtons[0].style.removeProperty('--loud');
         showListening(false);
       };
+      const DEAF = {
+        asleep: 'The browser is holding the sound back. Tap the bars twice to start again.',
+        silent: 'The phone or computer is giving this page silence. Another app may have the microphone: end any call or voice chat, then tap the bars twice.',
+        handsfree: 'The microphone is set to a Bluetooth one, and it is silent. Turn Bluetooth off, then tap the bars twice.',
+        faint: 'The microphone works, but the sound is very faint. Try turning the music up, or moving closer.',
+        steady: 'The microphone works, but no music stands out yet. Try turning it up, or moving closer.',
+      };
       const toggleListening = async () => {
         if (asking) return;
         if (ear) { stopListening(); return; }
@@ -2022,7 +2029,13 @@
           showListening(true);
           toast('Listening. Play some music near this device. Nothing is recorded.', false, 4500);
           mine.ended.then(() => { if (ear === mine) stopListening(); });
-          setTimeout(() => { if (ear === mine && !heard) toast('No music heard yet. Try turning it up, or moving closer.', false, 5000); }, 9000);
+          // Nine seconds in sight: going off to start the music does not count.
+          let waited = 0;
+          const wait = setInterval(() => {
+            if (ear !== mine || heard) { clearInterval(wait); return; }
+            waited = document.hidden ? 0 : waited + 1;
+            if (waited >= 9) { clearInterval(wait); toast(DEAF[mine.trouble()], false, 9000); }
+          }, 1000);
         } catch (error) {
           console.warn('Cannot listen:', error);
           ear = null;
