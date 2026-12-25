@@ -13,6 +13,11 @@ const band = (bpm, gain, { hiss = 2e-5, tune = 0.2 } = {}) => (t) => {
   const beat = bpm ? Math.exp(-((t * bpm / 60) % 1) * 60 / bpm / 0.09) : 0, song = tune * (0.5 + 0.5 * Math.sin(t * 5));
   return Float32Array.from({ length: BINS }, (_, i) => { const f = i * WIDTH; return db((0.6 + 0.8 * random()) * (hiss + gain * (f < 160 ? beat : f < 3000 ? song : 0.2 * song))); });
 };
+// The same through a phone: nothing below 300 Hz, and the drum only a click over the tune.
+const phone = (bpm, gain) => (t) => {
+  const click = Math.exp(-((t * bpm / 60) % 1) * 60 / bpm / 0.05), song = 0.35 * (0.6 + 0.4 * Math.sin(t * 5));
+  return Float32Array.from({ length: BINS }, (_, i) => { const f = i * WIDTH; return db((0.6 + 0.8 * random()) * (1e-5 + (f < 300 || f > 7000 ? 0 : gain * (song + 0.8 * click)))); });
+};
 const play = (music, seconds, ear = createEar()) => Array.from({ length: seconds * FPS }, (_, k) => ({ t: k / FPS, ...ear(music(k / FPS), WIDTH, 1 / FPS) }));
 const beats = (run, from = 0) => run.filter((o) => o.beat && o.t >= from).map((o) => o.t);
 
@@ -20,6 +25,11 @@ for (const [bpm, gain, where] of [[120, 0.02, 'loud'], [90, 0.002, 'quiet'], [70
   const run = play(band(bpm, gain), 20), got = beats(run, 5), due = 15 * bpm / 60;
   ok(Math.abs(got.length - due) <= due * 0.12, `${where} music at ${bpm} a minute: ${got.length} beats of ${due}`);
   ok(run.at(-1).presence > 0.8 && run.at(-1).shift > run[600].shift + 0.3, '  is heard, and moves the colours');
+}
+for (const [bpm, gain] of [[120, 0.003], [96, 0.0005], [100, 0.0002]]) {
+  const run = play(phone(bpm, gain), 20), got = beats(run, 5), due = 15 * bpm / 60, late = run.slice(300);
+  ok(Math.abs(got.length - due) <= due * 0.12, `through a phone at ${bpm} a minute: ${got.length} beats of ${due}`);
+  ok(Math.max(...late.map((o) => o.light)) > 0.45 && Math.max(...late.map((o) => o.swell)) > 0.45, '  and they show');
 }
 const quick = play(band(400, 0.02), 20), at = beats(quick);
 ok(at.length > 5 && at.every((t, i) => !i || t - at[i - 1] >= BEAT_GAP - 1e-6), 'however fast the music, beats stay apart');

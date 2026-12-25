@@ -437,7 +437,7 @@ export async function initFractalBackground(canvas, options = {}) {
       const frame = orbitBasis(o.yaw + (away ? away.turn : 0), o.pitch);
       const dir = frame.dir;
       camUpX = frame.up[0]; camUpY = frame.up[1]; camUpZ = frame.up[2];
-      const near = state.sound && !state.posing ? 1 - 0.14 * state.sound.swell : 1;
+      const near = state.sound && !state.posing ? 1 - 0.22 * state.sound.swell : 1;
       const dist = o.dist * near * (away ? away.far : 1);
       tgtX = o.target[0]; tgtY = o.target[1]; tgtZ = o.target[2];
       if (away) {
@@ -536,7 +536,7 @@ export async function initFractalBackground(canvas, options = {}) {
     const sound = state.posing ? null : state.sound;
     d[U.pulseStrength] = state.pulse > 0 ? 1 - (sound ? sound.presence : 0) : 0;
     if (sound) d[U.colorPhase] += sound.shift;
-    d.set([image.exposure * (sound ? 1 + 0.7 * sound.light - 0.12 * sound.presence : 1), image.contrast, image.saturation, image.hue], U.imageAdjust);
+    d.set([image.exposure * (sound ? 1 + 0.95 * sound.light - 0.12 * sound.presence : 1), image.contrast, image.saturation, image.hue], U.imageAdjust);
 
     // ---- Temporal plan for this frame ----
     // Is this the same picture as the last frame -- same camera, instant,
