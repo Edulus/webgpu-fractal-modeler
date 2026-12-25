@@ -42,13 +42,22 @@ for (const [bpm, make] of [[120, band], [93, band], [128, phone], [75, phone], [
   const off = early(play(phone(90, 0.003), 20, ear), 90, 9);
   ok(off.length >= 15 && Math.max(...off.map(Math.abs)) < 0.045, 'and finds the new time when the song changes');
 }
-const quick = play(band(400, 0.02), 20), at = beats(quick);
+const quick = play(phone(230, 0.003), 20), at = beats(quick);
 ok(at.length > 5 && at.every((t, i) => !i || t - at[i - 1] >= BEAT_GAP - 1e-6), 'however fast the music, beats stay apart');
 const peaks = quick.filter((o, i) => i && i < quick.length - 1 && o.light > quick[i - 1].light && o.light >= quick[i + 1].light && o.light > 0.1).map((o) => o.t);
 ok(peaks.every((t, i) => i < 3 || t - peaks[i - 3] > 1), `so there are at most three flashes in any second (${peaks.length} in 20)`);
 
 const fan = play(band(0, 0, { hiss: 0.004 }), 20);
 ok(fan.at(-1).presence < 0.2 && beats(fan, 4).length === 0, 'a steady hum is not music');
+// Drops on a windscreen: hundreds of sudden little sounds, and no beat in them.
+for (const rate of [3, 12, 40]) {
+  const drops = []; for (let t = 0; t < 30;) { t += -Math.log(random()) / rate; drops.push([t, 0.2 + 0.8 * random() ** 2, 400 + 3000 * random()]); }
+  const rain = (t) => { const on = drops.filter(([at]) => at <= t && at > t - 0.3).map(([at, loud, pitch]) => [loud * Math.exp(-(t - at) / 0.035), pitch]);
+    return Float32Array.from({ length: BINS }, (_, i) => { const f = i * WIDTH + 1; let v = 1e-4; for (const [loud, pitch] of on) v += 0.002 * loud * Math.exp(-(Math.log2(f / pitch) ** 2) / 4); return db((0.35 + 1.3 * random()) * v); }); };
+  ok(play(rain, 30).every((o) => !o.beat && o.swell < 0.03 && o.light < 0.03), `rain, at ${rate} drops a second, moves nothing`);
+}
+const engine = play((t) => Float32Array.from({ length: BINS }, (_, i) => db((0.35 + 1.3 * random()) * 0.003 * (1 + 0.25 * Math.sin(t * 9)) * 150 / (150 + i * WIDTH))), 20);
+ok(engine.every((o) => !o.beat && o.swell < 0.03), 'nor does an engine');
 const silent = play(band(0, 0), 10);
 ok(silent.every((o) => o.presence < 0.05 && o.light < 0.02 && o.swell < 0.02), 'nor is a silent room');
 const ear = createEar(); play(band(120, 0.02), 10, ear); const after = play(band(0, 0), 10, ear);

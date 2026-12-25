@@ -25,11 +25,12 @@ const step = (dt, seconds) => 1 - Math.exp(-dt / seconds);
 // last few seconds, and each beat is struck LEAD seconds before it is due to be heard.
 export const LEAD = 0.16;
 const TICK = 0.01, MEMORY = 600;                 // rises, a hundred a second, for six seconds
+const FAINTEST = 0.065 ** 2, AGREE = 8;          // how sharp the rises must be; looks that must agree
 const SHORTEST = 38, LONGEST = 110;              // ticks between beats: 158 to 55 a minute
 
 function createMetronome() {
   const rises = new Float32Array(MEMORY), line = new Float32Array(MEMORY), alike = new Float32Array(2 * LONGEST + 2);
-  let time = 0, ticks = 0, checked = 0, period = 0, next = 0;
+  let time = 0, ticks = 0, checked = 0, period = 0, next = 0, agreed = 0;
   const past = (k) => line[MEMORY - 1 - k];      // k ticks ago
   // Between whole ticks, by the parabola through the highest point and its neighbours.
   const between = (a, b, c) => (a + c - 2 * b < 0 ? 0.5 * (a - c) / (a + c - 2 * b) : 0);
@@ -40,7 +41,8 @@ function createMetronome() {
     for (let i = 0; i < MEMORY; i++) line[i] = rises[(ticks + i) % MEMORY] - mean;
     const likeness = (lag) => { let sum = 0; for (let i = lag; i < MEMORY; i++) sum += line[i] * line[i - lag]; return sum / (MEMORY - lag); };
     const all = likeness(0);
-    if (ticks < 300 || all < 1e-5) { period = 0; return; }
+    // An engine's slow wobble repeats too, but it does not strike.
+    if (ticks < 300 || all < FAINTEST) { period = agreed = 0; return; }
     for (let lag = SHORTEST - 1; lag < alike.length; lag++) alike[lag] = likeness(lag) / all;
     // What repeats after one beat repeats after two. Of tempos that fit, the middling.
     let best = 0, top = 0;
@@ -49,7 +51,7 @@ function createMetronome() {
         * (period && Math.abs(lag - period) < 3 ? 1.15 : 1);
       if (fit > top) { top = fit; best = lag; }
     }
-    if (top < (period ? 0.22 : 0.35)) { period = 0; return; }
+    if (top < (period ? 0.22 : 0.35)) { period = agreed = 0; return; }
     const lag = best + between(alike[best - 1], alike[best], alike[best + 1]);
     // Where in the beat are we? Where the rises of late line up best.
     const lined = (ago) => { let sum = 0; for (let k = 0; k < 6 && ago + k * lag < MEMORY - 1; k++) sum += past(Math.round(ago + k * lag)) * 0.85 ** k; return sum; };
@@ -60,20 +62,23 @@ function createMetronome() {
     period = lag;
     // Ease towards it if it is near, so that no single look can jolt the count.
     const off = last - next - Math.round((last - next) / lag) * lag;
+    // Slow to be convinced; once it is, a single doubtful look does not lose the beat.
+    agreed = Math.abs(off) < 0.12 * lag ? Math.min(agreed + 1, AGREE + 5) : agreed >= AGREE ? agreed - 2 : 0;
     next += Math.abs(off) < 0.12 * lag ? 0.4 * off : off;
   };
 
-  // Returns null when there is no steady beat, or whether one is to be struck now.
+  // Returns null when there is no steady beat, or whether one is to be struck now. Rain and
+  // talk fall into step by chance now and then, so several looks in a row must agree.
   return (rise, dt, lead) => {
     time += dt;
     while (ticks < Math.floor(time / TICK)) rises[ticks++ % MEMORY] = rise;
     if (time - checked > 0.2) { checked = time; study(); }
     if (!period) return null;
-    const now = (time + lead) / TICK;
-    if (now < next) return false;
+    const now = (time + lead) / TICK, sure = agreed >= AGREE;
+    if (now < next) return sure ? false : null;
     const late = now - next;
     next += period * (Math.floor(late / period) + 1);
-    return late < 0.25 * period;
+    return sure ? late < 0.25 * period : null;
   };
 }
 
@@ -82,7 +87,7 @@ export function createEar(lead = () => LEAD) {
   const metronome = createMetronome();
   const slow = new Float64Array(SLICES.length - 1), peak = new Float64Array(SLICES.length - 1);
   const range = { bass: [0, 0], mid: [0, 0], high: [0, 0] };
-  let since = 1, usual = 0, kick = 0, presence = 0, recent = 0, heard = false;
+  let since = 1, kick = 0, presence = 0, recent = 0, heard = false;
   const out = { presence: 0, bass: 0, level: 0, beat: false, steady: false, light: 0, swell: 0, shift: 0, spin: 0 };
 
   // spectrum: decibels, one value for each `width` hertz. dt: seconds since the last.
@@ -107,13 +112,9 @@ export function createEar(lead = () => LEAD) {
       r[0] = v < r[0] ? r[0] + (v - r[0]) * step(dt, 0.1) : r[0] + (v - r[0]) * step(dt, 12);
       now[band] = clamp((v - r[0]) / Math.max(r[1] - r[0], r[1] * 0.15, HEARD * 0.5));
     }
-    // Steady noise, such as a fan, has no swing between its quietest and its loudest.
-    const swing = Math.max(...Object.values(range).map(([low, high]) => (high > HEARD ? (high - low) / high : 0)));
     recent = Math.max(loudest, recent * Math.exp(-dt / 0.6));   // music has gaps
-    const music = recent > HEARD && swing > 0.35 ? 1 : 0;
-    presence += (music - presence) * step(dt, music ? 0.5 : 1.8);
 
-    // A beat is a sudden rise over much of the range, sharper than rises usually are.
+    // How suddenly the sound has risen, over the whole range.
     let rise = 0;
     for (let i = 0; i < slow.length; i++) {
       const loud = mean(SLICES[i], SLICES[i + 1]);
@@ -126,11 +127,12 @@ export function createEar(lead = () => LEAD) {
     }
     heard = true;
     since += dt;
-    // Music with no steady beat is followed as it comes.
-    const struck = metronome(rise, dt, lead());
+    // Only a steady beat is music. Rain, talk and traffic rise and fall as well, and nothing
+    // they do may move the picture.
+    const struck = metronome(rise, dt, lead()), music = struck !== null && recent > HEARD ? 1 : 0;
+    presence += (music - presence) * step(dt, music ? 0.4 : 0.6);
     out.steady = struck !== null;
-    out.beat = since >= BEAT_GAP && presence > 0.25 && (struck ?? (rise > 0.16 && rise > 1.9 * usual));
-    usual += (rise - usual) * step(dt, 1.2);
+    out.beat = since >= BEAT_GAP && presence > 0.25 && struck === true;
     if (out.beat) { since = 0; kick = 0.75 + 0.25 * Math.max(now.bass, now.mid); }
     kick *= Math.exp(-dt / 0.28);
 
@@ -144,7 +146,7 @@ export function createEar(lead = () => LEAD) {
     out.bass = now.bass;
     out.presence = presence;
     out.light += (kick * presence - out.light) * step(dt, 0.035);
-    out.swell += (presence * (0.55 * kick + 0.45 * out.level) - out.swell) * step(dt, 0.05);
+    out.swell += (presence * 0.95 * kick - out.swell) * step(dt, 0.05);
     out.spin = presence * out.level;
     // The tune moves the colours along, and each beat gives them a push.
     out.shift += dt * presence * (0.12 * now.mid + 0.05 * now.high + 0.8 * kick);
