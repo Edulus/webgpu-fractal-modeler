@@ -549,7 +549,7 @@
     #discover header, #discover footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     #discover header { color: var(--muted); font-size: 11.5px; }
     #discover header span { flex: 1; }
-    #discover-palette { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
+    #discover-palette { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
     #discover-palette i { flex: 1; height: 14px; border-radius: 4px; }
     #discover #discover-recolor { flex: 1; align-self: stretch; display: flex; align-items: center; padding: 6px 8px; }
     #discover-transform { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--muted); }
@@ -561,11 +561,11 @@
     /* A target the size of a fingertip. */
     #discover-wiki::after { content: ''; position: absolute; inset: -11px; }
     #discover-wiki:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
-    #discover #discover-listen { flex: none; align-self: stretch; padding: 4px 9px; line-height: 0; }
-    #discover-listen svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; transform: scaleY(var(--loud, 1)); }
-    #discover-listen[aria-pressed="true"] { border-color: var(--accent) !important; }
-    #discover-listen[aria-pressed="true"] svg { stroke: var(--accent); }
-    #discover #discover-controls { padding: 6px 10px; font-size: 12px; }
+    #discover :is(#discover-listen, #discover-big) { flex: none; align-self: stretch; padding: 4px 7px; line-height: 0; }
+    :is(#discover-listen, #discover-big) svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; transform: scaleY(var(--loud, 1)); }
+    :is(#discover-listen, #discover-big)[aria-pressed="true"] { border-color: var(--accent) !important; }
+    :is(#discover-listen, #discover-big)[aria-pressed="true"] svg { stroke: var(--accent); }
+    #discover #discover-controls { padding: 6px 8px; font-size: 12px; }
     #discover footer + footer { margin-top: 8px; }
     #discover footer + footer button { flex: 1; padding: 6px 4px; font-size: 12px; color: var(--muted); }
     #discover footer + footer button.on { border-color: var(--accent); color: var(--fg); }
@@ -604,6 +604,10 @@
     /* Nothing but the shape while it is filmed. */
     body.filming :is(#panel, #discover, #hud, #toast) { visibility: hidden; }
     body.filming #bg { pointer-events: none; }
+    /* Big screen (src/big-screen.js): nothing but the shape. */
+    body.bare > :is(#panel, #discover, #hud, #model-note, #nav-hint, #fly-hint, #tour-tip) { visibility: hidden !important; }
+    body.bare > :is(#panel, #discover) * { visibility: hidden !important; }
+    body.bare, body.bare * { cursor: none !important; }
     .transition { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
     .transition[hidden] { display: none; }
     .transition.veil { background: #05060c; }
@@ -652,6 +656,7 @@
     /* Beside the shape where there is room, rather than across the foot of it. */
     @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
       #discover { left: 18px; transform: none; width: clamp(290px, 25vw, 380px); }
+      @media (max-width: 1240px) and (min-width: 900px) { #discover-controls span { display: none; } }
     }
     body.discovering #panel, body.discovering #model-note, body.discovering #nav-hint { display: none; }
 
@@ -996,6 +1001,7 @@
         <button id="btn-clip" title="Make video">Video</button>
         <button id="btn-share" title="Share link">Share</button>
       </div>
+      <button id="btn-big" aria-pressed="false" title="Nothing but the shape, for a television or a projector">Big screen</button>
       <button id="btn-listen" aria-pressed="false">React to music</button>
       <label class="slider" id="beat-timing" hidden><span>Beat timing · <output>on time</output></span>
         <input type="range" min="-160" max="240" step="20" value="0" aria-label="Beat timing: left strikes later, right earlier" /></label>
@@ -1074,7 +1080,8 @@
     <div aria-live="polite"><h2 id="discover-title"></h2><p id="discover-text"></p></div>
     <div id="discover-palette"><button id="discover-recolor" aria-label="Change the colours" title="Change the colours"><i></i></button>
       <button id="discover-listen" aria-pressed="false" aria-label="React to music" title="React to music playing near this device"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 3.500v17M17 8v8M21 10.500v3"/></svg></button>
-      <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view">⚙ Controls</button></div>
+      <button id="discover-big" aria-label="Big screen" aria-pressed="false" title="Big screen: nothing but the shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      <button id="discover-controls" title="Open the control panel to change this shape, its colours and the view"><span aria-hidden="true">⚙ </span>Controls</button></div>
     <label id="discover-transform"><span></span><input type="range"><output></output></label>
     <div id="change-by"><label for="sel-change">Change shapes by</label><select id="sel-change" aria-label="How one shape gives way to the next"></select>
       <label id="discover-beat" hidden>Beat<input type="range" min="-160" max="240" step="20" value="0" aria-label="Beat timing: left strikes later, right earlier"><output></output></label></div>
@@ -1130,6 +1137,7 @@
     import { recordClip } from './src/clip.js';
     import { createTransitions, TRANSITIONS } from './src/transition.js';
     import { shop } from './src/shop.js';
+    import { createBigScreen } from './src/big-screen.js';
     import { listen, LEAD } from './src/sound.js';
     import { article } from './src/wiki.js';
     import { makeLink, readLink, shareText, shareTargets } from './src/link.js';
@@ -2290,7 +2298,7 @@
         // left above it.
         const makeRoom = () => {
           const at = card.getBoundingClientRect(), view = canvas.getBoundingClientRect();
-          const across = !card.hidden && at.width > view.width * 0.55;
+          const across = !card.hidden && !document.body.classList.contains('bare') && at.width > view.width * 0.55;
           handle.setViewShift(across ? (view.bottom - at.top) / 2 / view.height : 0);
         };
 
@@ -2420,6 +2428,16 @@
           if (deck.current !== selShape.value) { stepPalette('next'); goToShape(deck.current); }
           describe();
         };
+
+        // ---- Big screen (src/big-screen.js) ----
+        const bigButtons = [part('big'), document.getElementById('btn-big')];
+        const big = createBigScreen({ onChange: ({ on, bare }) => {
+          for (const button of bigButtons) button.setAttribute('aria-pressed', on);
+          bigButtons[1].textContent = on ? 'Leave big screen' : 'Big screen';
+          makeRoom();
+          if (bare) toast('Tap or click the picture to bring the controls back.', false, 3500);
+        } });
+        for (const button of bigButtons) button.addEventListener('click', big.toggle);
 
         const setOpen = (open) => {
           transitions.finish();

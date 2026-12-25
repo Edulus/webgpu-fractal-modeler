@@ -77,6 +77,7 @@ picker. The full table, how shapes are registered, and what comes next are in
 │   ├── clip.js                   looping clips: frames to an MP4 or a GIF
 │   ├── mp4.js, gif.js            the two file formats (pure)
 │   ├── sound.js                  what music does to the picture
+│   ├── big-screen.js             nothing but the shape, for a television or projector
 │   ├── transition.js             how one shape gives way to the next
 │   ├── shop.js                   posters and the tip button (pure)
 │   ├── wiki.js                   each shape's Wikipedia article (pure)
@@ -416,6 +417,7 @@ Changing any parameter clears the progressive average, or the converged frame wo
 - **Change shapes by** (on the card) picks how one shape gives way to the next: a starship voyage, a crossfade, a wave of light, shrink and grow, a fade through black, or a straight cut (`src/transition.js`). Only one shape is ever drawn at a time.
 - **A slider under the colours** changes the shape's own mathematics, on those that have any (`mainParam()`); the rest of its sliders are in the panel.
 - **Posters and a tip button** show in the panel once they have addresses to lead to (`src/shop.js`, [docs/POSTERS.md](docs/POSTERS.md)).
+- **Big screen**, on the card and in the panel: nothing but the shape, centred, over the whole screen, which is kept awake (`src/big-screen.js`). A tap brings the controls back, and another puts them away; Escape leaves.
 - **React to music**, the bars beside the colours: the microphone hears what is playing, beats light the shape up and make it swell, the tune carries the colours along, and loud passages turn it faster (`src/sound.js`). Only a steady beat counts as music, so rain, talk and engines move nothing. It works out the tempo and strikes each beat a little early, to make up for the time sound takes to reach the screen; the *Beat* slider, there while listening, adjusts how early. Sound is measured as it arrives and never recorded or sent. Flashes stay under three a second.
 - **The W** after the description opens the shape's Wikipedia article, or the closest one there is (`src/wiki.js`).
 - **Make a video**: a 10 second loop without a seam, saved as an MP4 or an animated GIF (`src/clip.js`). It is not recorded from the screen: `film()` draws each frame for its own exact moment, so it is smooth however slow the GPU. The shape makes one turn, and the colours, the pulse and any change of shape each come round a whole number of times. The files are written by `src/mp4.js` and `src/gif.js`; H.264 comes from the browser's own encoder.
